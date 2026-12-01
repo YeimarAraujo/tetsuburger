@@ -11,8 +11,10 @@ import { SiteAppearanceProvider } from "@/components/site-appearance-provider";
 import "./globals.css";
 
 const siteUrl = getSiteUrl();
+const siteName = "Tetsu Burger";
+
 const description =
-  "Hamburguesas, perros calientes y papas en Valledupar.";
+  "Disfruta hamburguesas a la plancha, perros calientes, papas y combos en Valledupar. Pide a domicilio o recoge tu pedido en Tetsu Burger.";
 
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
@@ -29,39 +31,73 @@ const anton = Anton({
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+
   title: {
     default: "TETSU BURGER | Hamburguesas en Valledupar",
     template: "%s | TETSU BURGER",
   },
+
   description,
-  applicationName: "TETSU BURGER",
-  alternates: { canonical: "/" },
+
+  applicationName: siteName,
+
+  alternates: {
+    canonical: "/",
+  },
+
   openGraph: {
     type: "website",
     locale: "es_CO",
     url: "/",
-    siteName: "TETSU BURGER",
+    siteName,
     title: "TETSU BURGER | Hamburguesas en Valledupar",
     description,
   },
+
   twitter: {
     card: "summary_large_image",
     title: "TETSU BURGER | Hamburguesas en Valledupar",
     description,
   },
+
   robots: isProductionDeployment()
-    ? undefined
-    : { index: false, follow: false },
+    ? {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        "max-image-preview": "large",
+        "max-snippet": -1,
+        "max-video-preview": -1,
+      },
+    }
+    : {
+      index: false,
+      follow: false,
+    },
+
   icons: {
     icon: [
-      { url: "/favicon.ico", sizes: "48x48" },
-      { url: "/icons/tab-icon.png", type: "image/png", sizes: "256x256" },
+      {
+        url: "/favicon.ico",
+        sizes: "48x48",
+        type: "image/x-icon",
+      },
+      {
+        url: "/icons/tab-icon.png",
+        type: "image/png",
+        sizes: "256x256",
+      },
     ],
+
+    shortcut: "/favicon.ico",
     apple: "/apple-touch-icon.png",
   },
+
   appleWebApp: {
     capable: true,
-    title: "TETSU BURGER",
+    title: siteName,
     statusBarStyle: "default",
   },
 };
@@ -69,7 +105,18 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#ff6633",
+  themeColor: "#ef5c10",
+};
+
+const websiteSchema = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "@id": `${siteUrl.replace(/\/$/, "")}/#website`,
+  name: siteName,
+  alternateName: "TETSU BURGER",
+  url: siteUrl,
+  description,
+  inLanguage: "es-CO",
 };
 
 export default async function RootLayout({
@@ -85,6 +132,14 @@ export default async function RootLayout({
       className={`${jakarta.variable} ${anton.variable}`}
     >
       <body>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(websiteSchema)
+              .replace(/</g, "\\u003c"),
+          }}
+        />
+
         <SiteAppearanceProvider value={appearance}>
           <TooltipProvider delayDuration={150}>
             {children}
