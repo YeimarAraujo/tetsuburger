@@ -46,7 +46,7 @@ import {
 import { formatCOP, formatOrderNumber } from "@/lib/format";
 import { addonCharged, addonLabel } from "@/lib/addons";
 import { lineUnitValue, maxRemovableUnits } from "@/lib/order-edit";
-import { paymentLabel } from "@/lib/payments";
+import { paymentLabel, splitOrderPayment } from "@/lib/payments";
 import { cn } from "@/lib/utils";
 import type { OrderItemAddon, OrderStatus, PaymentMethod } from "@/types/db";
 import type { ManualProduct } from "@/components/admin/orders/manual-order-form";
@@ -62,6 +62,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { CourierAssignment } from "@/components/admin/orders/courier-assignment";
+import type { CourierOption } from "@/features/couriers/types";
 
 export interface BoardOrder {
   id: string;
@@ -77,7 +79,12 @@ export interface BoardOrder {
   cash_amount: number | null;
   transfer_amount: number | null;
   delivery_fee: number;
+  delivery_fee_pending?: boolean;
+  delivery_subsidy?: number | null;
   delivery_fee_retained: boolean;
+  courier_id?: string | null;
+  courier_external?: boolean;
+  courier_rate?: number | null;
   /** Domicilio gratis por promoción. */
   free_delivery?: boolean;
   subtotal: number;
@@ -134,6 +141,17 @@ function elapsedMinutes(createdAt: string, nowMs: number): number {
   return Math.max(0, Math.floor((nowMs - new Date(createdAt).getTime()) / 60000));
 }
 
+function courierCashLimit(order: BoardOrder) {
+  if (order.payment_method === "TRANSFERENCIA") return 0;
+  if (order.payment_method === "MIXTO") return Number(order.cash_amount ?? 0);
+  return Number(order.total);
+}
+
+function courierFeeCashLimit(order: BoardOrder) {
+  return Math.round(Math.max(0, Math.min(Number(order.delivery_fee),
+    courierCashLimit(order) - splitOrderPayment(order).efectivo)) * 100) / 100;
+}
+
 async function fetchOrderDetail(
   supabase: ReturnType<typeof createClient>,
   orderId: string
@@ -152,11 +170,15 @@ export function OrdersBoard({
   deliveryFeeBusiness = 0,
   products = [],
   initialMuted = false,
+  couriers,
+  couriersAvailable,
 }: {
   initialOrders: BoardOrder[];
   deliveryFeeBusiness?: number;
   products?: ManualProduct[];
   initialMuted?: boolean;
+  couriers: CourierOption[];
+  couriersAvailable: boolean;
 }) {
   const [orders, setOrders] = useState<BoardOrder[]>(initialOrders);
   const [muted, setMuted] = useState(initialMuted);
@@ -168,6 +190,9 @@ export function OrdersBoard({
     () => BOARD_COLUMNS.find((s) => initialOrders.some((o) => o.status === s)) ?? "PENDIENTE"
   );
   const [cancelTarget, setCancelTarget] = useState<BoardOrder | null>(null);
+  const [deliveryTarget, setDeliveryTarget] = useState<BoardOrder | null>(null);
+  const [deliveryCash, setDeliveryCash] = useState("");
+  const [deliveryFeePaid, setDeliveryFeePaid] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [chargeTarget, setChargeTarget] = useState<BoardOrder | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<BoardOrder | null>(null);
@@ -310,9 +335,18 @@ export function OrdersBoard({
     }
   }
 
-  function handleAdvance(order: BoardOrder, next: OrderStatus) {
+  function handleAdvance(order: BoardOrder, next: OrderStatus, collection?: { cash: number; feePaid: number }) {
+    if (next === "ENTREGADO" && order.courier_id && !collection) {
+      setDeliveryTarget(order);
+      setDeliveryCash(String(courierCashLimit(order)));
+      setDeliveryFeePaid("0");
+      return;
+    }
     return withPending(order.id, async () => {
-      const result = await updateOrderStatus(order.id, next);
+      const delivery = collection && order.courier_id ? {
+        ...collection, courierId: order.courier_id, expectedFee: Number(order.courier_rate),
+      } : undefined;
+      const result = await updateOrderStatus(order.id, next, undefined, delivery);
       if (result.error) {
         toast.error(result.error);
         return;
@@ -321,6 +355,7 @@ export function OrdersBoard({
         `Pedido ${formatOrderNumber(order.order_number)} → ${ORDER_STATUS_META[next].label}`,
         undoToastOptions(order)
       );
+      if (collection) setDeliveryTarget(null);
       // Re-consulta el pedido tras el cambio para no pisar valores (ej. delivery_fee_retained)
       // desde un cierre desactualizado de la tarjeta.
       const supabase = createClient();
@@ -596,6 +631,11 @@ export function OrdersBoard({
                     now={now}
                     pending={pendingIds.has(order.id)}
                     deliveryFeeBusiness={deliveryFeeBusiness}
+                    couriers={couriersAvailable ? couriers : undefined}
+                    onCourierSaved={async () => {
+                      const detail = await fetchOrderDetail(createClient(), order.id);
+                      if (detail) upsertOrder(detail);
+                    }}
                     onAdvance={handleAdvance}
                     onToggleRetained={toggleDeliveryRetained}
                     onEditCharge={setChargeTarget}
@@ -614,6 +654,63 @@ export function OrdersBoard({
           );
         })}
       </div>
+
+      <Dialog open={!!deliveryTarget} onOpenChange={(open) => { if (!open) setDeliveryTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirmar entrega</DialogTitle>
+            <DialogDescription>
+              Confirma cuánto efectivo debe entregar al negocio y cuánto del domicilio se quedó el repartidor.
+            </DialogDescription>
+          </DialogHeader>
+          {deliveryTarget && (
+            <form className="space-y-4" onSubmit={(event) => {
+              event.preventDefault();
+              void handleAdvance(deliveryTarget, "ENTREGADO", {
+                cash: Number(deliveryCash), feePaid: Number(deliveryFeePaid),
+              });
+            }}>
+              <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted p-3 text-sm">
+                <div><p className="text-muted-foreground">Ganado por la entrega</p>
+                  <p className="text-lg font-semibold tabular-nums">{formatCOP(Number(deliveryTarget.courier_rate))}</p></div>
+                <div><p className="text-muted-foreground">Pendiente al domiciliario</p>
+                  <p className="text-lg font-semibold tabular-nums">{formatCOP(Number(deliveryTarget.courier_rate) - Number(deliveryFeePaid))}</p></div>
+              </div>
+              {courierFeeCashLimit(deliveryTarget) > 0 && (
+                <div className="space-y-2">
+                  <Label htmlFor="courier-fee-paid">Domicilio que ya se quedó</Label>
+                  <div className="flex gap-2">
+                    <Input id="courier-fee-paid" type="number" min="0" step="0.01" required
+                      max={courierFeeCashLimit(deliveryTarget)} value={deliveryFeePaid}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setDeliveryFeePaid(value);
+                        const remainder = Math.round((courierCashLimit(deliveryTarget) - Number(value)) * 100) / 100;
+                        if (Number(deliveryCash) > remainder) setDeliveryCash(String(Math.max(remainder, 0)));
+                      }} />
+                    <Button type="button" variant="outline" onClick={() => {
+                      const fee = courierFeeCashLimit(deliveryTarget);
+                      setDeliveryFeePaid(String(fee));
+                      setDeliveryCash(String(Math.min(Number(deliveryCash),
+                        Math.round((courierCashLimit(deliveryTarget) - fee) * 100) / 100)));
+                    }}>Usar máximo</Button>
+                  </div>
+                </div>
+              )}
+              <div className="space-y-2">
+                <Label htmlFor="courier-delivery-cash">Efectivo que debe entregar al negocio</Label>
+                <Input id="courier-delivery-cash" type="number" min="0" step="0.01"
+                  max={Math.round((courierCashLimit(deliveryTarget) - Number(deliveryFeePaid)) * 100) / 100}
+                  required value={deliveryCash} onChange={(event) => setDeliveryCash(event.target.value)} />
+                <p className="text-xs text-muted-foreground">Escribe $0 si el dinero del negocio ya está en caja o entró por transferencia.</p>
+              </div>
+              <DialogFooter>
+                <Button disabled={pendingIds.has(deliveryTarget.id)}>Confirmar entrega</Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Editar cobro */}
       <ChargeDialog
@@ -907,6 +1004,8 @@ function OrderCard({
   now,
   pending,
   deliveryFeeBusiness,
+  couriers,
+  onCourierSaved,
   onAdvance,
   onToggleRetained,
   onEditCharge,
@@ -920,6 +1019,8 @@ function OrderCard({
   now: number;
   pending: boolean;
   deliveryFeeBusiness: number;
+  couriers?: CourierOption[];
+  onCourierSaved: () => Promise<void>;
   onAdvance: (order: BoardOrder, next: OrderStatus) => void;
   onToggleRetained: (order: BoardOrder) => void;
   onEditCharge: (order: BoardOrder) => void;
@@ -1073,7 +1174,9 @@ function OrderCard({
           </p>
           {isDelivery ? (
             <p className="text-xs text-muted-foreground">
-              {Number(order.delivery_fee) > 0
+              {order.delivery_fee_pending ? "Domicilio por definir · editar cobro" :
+                order.delivery_subsidy != null ? `Domicilio gratis · Tetsu cubre ${formatCOP(order.delivery_subsidy)}` :
+                order.free_delivery ? "Domicilio gratis · definir pago del repartidor" : Number(order.delivery_fee) > 0
                 ? `Incluye domicilio ${formatCOP(Number(order.delivery_fee))}`
                 : "Sin cargo de domicilio"}
             </p>
@@ -1097,7 +1200,7 @@ function OrderCard({
         </Button>
       </div>
 
-      {isDelivery && Number(order.delivery_fee) > 0 ? (
+      {isDelivery && !order.courier_id && Number(order.delivery_fee) > 0 ? (
         <button
           type="button"
           onClick={() => onToggleRetained(order)}
@@ -1117,6 +1220,12 @@ function OrderCard({
             : "Domicilio de repartidor externo"}
         </button>
       ) : null}
+
+      {isDelivery && couriers && (
+        <CourierAssignment key={`${order.courier_id ?? order.courier_external}-${order.courier_rate}`}
+          orderId={order.id} courierId={order.courier_id} external={order.courier_external}
+          fee={Number(order.courier_rate ?? order.delivery_subsidy ?? order.delivery_fee)} couriers={couriers} disabled={pending} onSaved={onCourierSaved} />
+      )}
 
       {/* Acciones */}
       <footer className="flex items-center gap-1.5 pt-1">
@@ -1523,7 +1632,9 @@ function ChargeDialog({
   onSaved: (order: BoardOrder) => void;
 }) {
   const [subtotal, setSubtotal] = useState(() => String(order?.subtotal ?? ""));
-  const [fee, setFee] = useState(() => String(order?.delivery_fee ?? ""));
+  const [fee, setFee] = useState(() => order?.delivery_fee_pending ? "" : String(order?.delivery_fee ?? ""));
+  const [covered, setCovered] = useState(!!order?.free_delivery || order?.delivery_subsidy != null);
+  const [subsidy, setSubsidy] = useState(String(order?.delivery_subsidy ?? ""));
   const [finalValue, setFinalValue] = useState(() => String(order?.total ?? ""));
   const [finalTouched, setFinalTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1533,11 +1644,12 @@ function ChargeDialog({
   const isDelivery = o.delivery_type === "DOMICILIO";
 
   const subtotalNum = Number(subtotal);
-  const feeNum = isDelivery ? Number(fee) : Number(o.delivery_fee);
+  const feeNum = isDelivery && covered ? 0 : isDelivery ? Number(fee) : Number(o.delivery_fee);
   const finalNum = Number(finalValue);
   const valid =
     subtotal !== "" && Number.isFinite(subtotalNum) && subtotalNum >= 0 &&
     Number.isFinite(feeNum) && feeNum >= 0 &&
+    (!isDelivery || (covered ? subsidy !== "" && Number(subsidy) >= 0 : fee !== "")) &&
     (!finalTouched || (finalValue !== "" && Number.isFinite(finalNum) && finalNum >= 0));
 
   const base = subtotalNum + feeNum;
@@ -1549,9 +1661,12 @@ function ChargeDialog({
 
   async function handleSave() {
     if (!valid || saving) return;
-    const patch: { subtotal?: number; deliveryFee?: number; finalValue?: number } = {};
+    const patch: { subtotal?: number; deliveryFee?: number; finalValue?: number; subsidy?: number | null } = {};
     if (subtotalNum !== Number(o.subtotal)) patch.subtotal = subtotalNum;
-    if (isDelivery && feeNum !== Number(o.delivery_fee)) patch.deliveryFee = feeNum;
+    if (isDelivery && (o.delivery_fee_pending || feeNum !== Number(o.delivery_fee))) patch.deliveryFee = feeNum;
+    if (isDelivery && (covered ? Number(subsidy) : null) !== (o.delivery_subsidy ?? null)) {
+      patch.subsidy = covered ? Number(subsidy) : null;
+    }
     if (finalTouched && (finalNum !== Number(o.total) || Object.keys(patch).length > 0)) {
       patch.finalValue = finalNum;
     }
@@ -1582,6 +1697,9 @@ function ChargeDialog({
       ...(res.payment ?? {}),
       subtotal: res.subtotal ?? o.subtotal,
       delivery_fee: res.delivery_fee ?? o.delivery_fee,
+      delivery_fee_pending: patch.deliveryFee !== undefined ? false : o.delivery_fee_pending,
+      delivery_subsidy: covered ? Number(subsidy) : null,
+      courier_rate: o.courier_id ? feeNum + (covered ? Number(subsidy) : 0) : null,
       final_adjustment: res.final_adjustment ?? o.final_adjustment,
       total: res.total ?? o.total,
     });
@@ -1621,20 +1739,32 @@ function ChargeDialog({
 
             {isDelivery ? (
               <div className="space-y-1.5">
-                <Label htmlFor="charge-fee">Domicilio</Label>
+                <Label htmlFor="charge-fee">Domicilio al cliente</Label>
                 <Input
                   id="charge-fee"
                   type="number"
                   inputMode="decimal"
                   min={0}
                   step="any"
-                  value={fee}
+                  value={covered ? "0" : fee}
+                  disabled={covered}
+                  placeholder="Por definir"
                   onChange={(e) => setFee(e.target.value)}
                 />
               </div>
             ) : null}
           </div>
 
+          {isDelivery && <div className="space-y-2 rounded-lg border p-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={covered} disabled={o.free_delivery}
+                onChange={(event) => setCovered(event.target.checked)} /> Tetsu cubre el domicilio
+            </label>
+            {covered && <label className="grid gap-1 text-sm">Pago acordado al repartidor
+              <Input type="number" min="0" max="1000000" step="0.01" required value={subsidy}
+                onChange={(event) => setSubsidy(event.target.value)} placeholder="Valor en COP" />
+            </label>}
+          </div>}
           <div className="space-y-1.5">
             <Label htmlFor="charge-final">Valor final a cobrar (opcional)</Label>
             <Input

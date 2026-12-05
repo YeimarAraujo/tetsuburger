@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function ManualOrderPage() {
   const supabase = await createClient();
 
-  const [productsRes, addonsRes, productAddonsRes, settingsRes] = await Promise.all([
+  const [productsRes, addonsRes, productAddonsRes, settingsRes, couriers] = await Promise.all([
     supabase
       .from("products")
       .select("id, name, price, image_url, is_available")
@@ -24,6 +24,7 @@ export default async function ManualOrderPage() {
     supabase.from("addons").select("id, name, price").eq("is_active", true),
     supabase.from("product_addons").select("product_id, addon_id"),
     supabase.from("settings").select("key, value").eq("is_public", true),
+    supabase.from("couriers").select("id, name, active").eq("active", true).order("name"),
   ]);
 
   const rawProducts = productsRes.data ?? [];
@@ -72,6 +73,7 @@ export default async function ManualOrderPage() {
 
       <ManualOrderForm
         products={products}
+        couriers={couriers.data ?? undefined}
         defaultDeliveryFee={Number(settings.delivery_fee ?? 0)}
       />
     </div>

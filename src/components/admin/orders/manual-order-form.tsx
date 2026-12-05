@@ -3,12 +3,13 @@
 import { useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Banknote, Landmark, Loader2, Plus, Search, Truck, Trash2 } from "lucide-react";
+import { Banknote, Landmark, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { CartAddon } from "@/store/cart";
 import type { AddonTipo, PaymentMethod } from "@/types/db";
 import { itemKey } from "@/store/cart";
 import { createManualOrder } from "@/features/orders/manual-actions";
+import type { CourierOption } from "@/features/couriers/types";
 import { addonCharged, addonLabel } from "@/lib/addons";
 import { formatCOP } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -68,9 +69,11 @@ function lineTotal(line: LineItem): number {
 export function ManualOrderForm({
   products,
   defaultDeliveryFee,
+  couriers,
 }: {
   products: ManualProduct[];
   defaultDeliveryFee: number;
+  couriers?: CourierOption[];
 }) {
   const router = useRouter();
 
@@ -86,8 +89,11 @@ export function ManualOrderForm({
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryType, setDeliveryType] = useState<"DOMICILIO" | "RECOGIDA" | "LOCAL">("DOMICILIO");
   const [address, setAddress] = useState("");
+  const [courier, setCourier] = useState("");
   const [deliveryFee, setDeliveryFee] = useState(String(defaultDeliveryFee));
-  const [chargeDeliveryFee, setChargeDeliveryFee] = useState(false);
+  const [feeMode, setFeeMode] = useState("none");
+  const [subsidy, setSubsidy] = useState("");
+  const chargeDeliveryFee = feeMode === "charge";
   const [deliveryRetained, setDeliveryRetained] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("EFECTIVO");
   // Pago mixto: el efectivo es la fuente de verdad; la transferencia es
@@ -164,6 +170,10 @@ export function ManualOrderForm({
   }
 
   async function handleSubmit() {
+    if (deliveryType === "DOMICILIO" && feeMode === "covered" && (subsidy === "" || Number(subsidy) < 0)) {
+      toast.error("Indica cuánto paga Tetsu al repartidor");
+      return;
+    }
     if (lines.length === 0) {
       toast.error("Agrega al menos un producto");
       return;
@@ -181,8 +191,11 @@ export function ManualOrderForm({
         customer_phone: customerPhone,
         customer_address: address,
         delivery_type: deliveryType,
+        courier: deliveryType === "DOMICILIO" && courier ? courier : undefined,
         delivery_fee: fee,
-        delivery_fee_retained: chargeDeliveryFee && deliveryRetained,
+        delivery_fee_pending: deliveryType === "DOMICILIO" && feeMode === "pending",
+        delivery_subsidy: deliveryType === "DOMICILIO" && feeMode === "covered" ? Number(subsidy) : undefined,
+        delivery_fee_retained: chargeDeliveryFee && deliveryRetained && (!courier || courier === "external"),
         payment_method: paymentMethod,
         ...(paymentMethod === "MIXTO" ? { cash_amount: cashNum } : {}),
         notes,
@@ -316,19 +329,13 @@ export function ManualOrderForm({
             <div className="flex items-center justify-between gap-2 text-muted-foreground">
               <span>Domicilio</span>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setChargeDeliveryFee((v) => !v)}
-                  className={cn(
-                    "flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors",
-                    chargeDeliveryFee
-                      ? "border-primary/40 bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:bg-muted"
-                  )}
-                >
-                  <Truck className="size-3" />
-                  {chargeDeliveryFee ? "Sí cobra" : "No cobra"}
-                </button>
+                <select aria-label="Cobro del domicilio" className="h-8 rounded-md border bg-background px-1 text-xs"
+                  value={feeMode} disabled={deliveryType !== "DOMICILIO"} onChange={(event) => setFeeMode(event.target.value)}>
+                  <option value="none">Sin cargo</option>
+                  <option value="pending">Por definir</option>
+                  <option value="charge">Paga el cliente</option>
+                  <option value="covered">Cubre Tetsu</option>
+                </select>
                 <Input
                   type="number"
                   min={0}
@@ -341,7 +348,12 @@ export function ManualOrderForm({
                 />
               </div>
             </div>
-            {deliveryType === "DOMICILIO" && chargeDeliveryFee ? (
+            {deliveryType === "DOMICILIO" && feeMode === "covered" && (
+              <label className="grid gap-1 text-sm">Pago acordado al repartidor
+                <Input type="number" min="0" step="0.01" required value={subsidy} onChange={(event) => setSubsidy(event.target.value)} />
+              </label>
+            )}
+            {deliveryType === "DOMICILIO" && chargeDeliveryFee && (!courier || courier === "external") ? (
               <div className="flex items-center justify-between gap-2 text-muted-foreground">
                 <span>¿Domicilio retenido?</span>
                 <button
@@ -417,6 +429,23 @@ export function ManualOrderForm({
                 <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Calle 00 #00-00" maxLength={200} />
               </div>
             ) : null}
+
+            {deliveryType === "DOMICILIO" && couriers && (
+              <label className="grid gap-1.5 text-sm font-medium">Domiciliario
+                <select value={courier} onChange={(event) => setCourier(event.target.value)}
+                  className="h-9 rounded-md border bg-background px-2">
+                  <option value="">Asignar más tarde</option>
+                  <option value="external">Servicio externo</option>
+                  {couriers.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}
+                </select>
+                {courier && courier !== "external" && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {feeMode === "pending" ? "El pago se confirma antes del despacho." :
+                      `El domiciliario gana ${formatCOP(feeMode === "covered" ? Number(subsidy) : fee)} por este pedido.`}
+                  </span>
+                )}
+              </label>
+            )}
 
             <div className="space-y-1.5">
               <Label>Medio de pago *</Label>

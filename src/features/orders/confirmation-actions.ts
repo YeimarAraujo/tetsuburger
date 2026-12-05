@@ -17,6 +17,7 @@ export interface OrderConfirmation {
   gifts?: string[];
   /** El domicilio fue gratis por promoción. */
   freeDelivery?: boolean;
+  deliveryFeePending?: boolean;
   error?: string;
 }
 
@@ -75,7 +76,8 @@ export async function getOrderConfirmation(token: string): Promise<OrderConfirma
   const gifts = allItems
     .filter((line) => line.is_gift)
     .map((line) => `${line.quantity}x ${line.product_name}`);
-  const freeDelivery = order.free_delivery === true;
+  const freeDelivery = order.free_delivery === true || order.delivery_subsidized === true;
+  const deliveryFeePending = order.delivery_fee_pending === true;
 
   // Productos únicos con id (para invitar a calificar tras el pedido).
   const seenProductIds = new Set<string>();
@@ -105,6 +107,7 @@ export async function getOrderConfirmation(token: string): Promise<OrderConfirma
       items: reviewItems,
       gifts,
       freeDelivery,
+      deliveryFeePending,
       error: "El pedido está registrado, pero falta configurar el número de WhatsApp.",
     };
   }
@@ -129,6 +132,7 @@ export async function getOrderConfirmation(token: string): Promise<OrderConfirma
   });
 
   const message = buildWhatsappMessage({
+    deliveryFeePending,
     orderNumber: Number(order.order_number),
     lines,
     subtotal: toNum(order.subtotal),
@@ -156,6 +160,7 @@ export async function getOrderConfirmation(token: string): Promise<OrderConfirma
     orderNumber: Number(order.order_number),
     total: toNum(order.total),
     whatsappUrl: `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`,
+    deliveryFeePending,
     customerName: String(order.customer_name ?? ""),
     items: reviewItems,
     gifts,

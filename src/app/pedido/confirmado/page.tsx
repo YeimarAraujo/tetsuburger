@@ -39,7 +39,9 @@ export default async function OrderConfirmedPage({
 
       {valid ? (
         <p className="mt-2 max-w-sm text-muted-foreground">
-          Tu pedido quedó registrado por un total de {formatCOP(order.total)}.
+          {order.deliveryFeePending
+            ? `Tu pedido quedó registrado por ${formatCOP(order.total)} en productos. Falta acordar el domicilio.`
+            : `Tu pedido quedó registrado por un total de ${formatCOP(order.total)}.`}
           Confírmalo con el equipo de TETSU BURGER por WhatsApp.
         </p>
       ) : (

@@ -26,6 +26,7 @@ export interface PlaceOrderResult {
 }
 
 const customerSchema = z.object({
+  checkout_attempt: z.string().uuid().optional(),
   customer_name: z.string().trim().min(NAME_MIN, CHECKOUT_MESSAGES.name).max(80),
   customer_phone: z
     .string()
@@ -72,6 +73,16 @@ export async function placeOrder(
     return { error: "Has hecho muchos pedidos recientemente. Intenta en unos minutos." };
   }
 
+  const attempt = parsedCustomer.data.checkout_attempt;
+  if (attempt) {
+    const { data: previous, error } = await createAdminClient().from("orders")
+      .select("order_number,confirmation_token,total").eq("checkout_attempt", attempt).maybeSingle();
+    if (error) return { error: "No se pudo verificar el pedido. Intenta de nuevo." };
+    if (previous) return {
+      orderNumber: previous.order_number, confirmationToken: previous.confirmation_token, total: previous.total,
+    };
+  }
+
   const turnstile = await verifyTurnstile(
     parsedCustomer.data.turnstile_token,
     ip
@@ -88,11 +99,12 @@ export async function placeOrder(
 
   const supabase = createAdminClient();
 
-  const [{ data: settingsRows }, { data: hours }] = await Promise.all([
+  const [{ data: settingsRows, error: settingsError }, { data: hours, error: hoursError }] = await Promise.all([
     supabase.from("settings").select("key, value"),
     supabase.from("business_hours").select("*"),
   ]);
 
+  if (settingsError || hoursError) return { error: "No se pudo verificar el horario o el valor del domicilio. Intenta de nuevo." };
   const settings = Object.fromEntries(
     (settingsRows ?? []).map((r) => [r.key, r.value])
   ) as Record<string, unknown>;
@@ -128,16 +140,19 @@ export async function placeOrder(
     lines: built.lines,
   });
 
-  const deliveryFee = isDelivery && !promo.freeDelivery ? settingsDeliveryFee : 0;
+  const deliveryFeePending = isDelivery && !promo.freeDelivery && settings.delivery_fee_a_convenir === true;
+  const deliveryFee = isDelivery && !promo.freeDelivery && !deliveryFeePending ? settingsDeliveryFee : 0;
   const total = subtotal + deliveryFee;
 
   const persisted = await persistOrder({
+    checkoutAttempt: attempt,
     origin: "WEB",
     status: "PENDIENTE",
     lines: built.lines,
     subtotal,
     deliveryFee,
     deliveryFeeRetained: false,
+    deliveryFeePending,
     total,
     customerName: customer.customer_name,
     customerPhone: customer.customer_phone,
@@ -176,6 +191,7 @@ export async function placeOrder(
   });
 
   const message = buildWhatsappMessage({
+    deliveryFeePending,
     orderNumber: persisted.orderNumber,
     lines,
     subtotal,

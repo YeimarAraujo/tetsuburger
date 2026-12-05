@@ -17,6 +17,7 @@ export function buildWhatsappMessage(params: {
   lines: string[];
   subtotal: number;
   deliveryFee: number;
+  deliveryFeePending?: boolean;
   total: number;
   paymentMethod: PaymentMethod;
   name: string;
@@ -66,10 +67,10 @@ export function buildWhatsappMessage(params: {
       : isDelivery && deliveryFee > 0
         ? [`Domicilio: ${formatCOP(deliveryFee)}`]
         : []),
-    ...(isDelivery && !isFreeDelivery
-      ? [`(El valor del domicilio puede variar dependiendo de la distancia y la hora. En breve te lo confirmamos.)`]
+    ...(isDelivery && params.deliveryFeePending
+      ? ["Domicilio: por definir con el equipo"]
       : []),
-    `*Total: ${formatCOP(total)}*`,
+    `*${params.deliveryFeePending ? "Total sin domicilio" : "Total"}: ${formatCOP(total)}*`,
     `Medio de pago: ${paymentLabel(paymentMethod)}`,
     "",
     `Nombre: ${name}`,

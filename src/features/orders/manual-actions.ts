@@ -21,6 +21,9 @@ const manualSchema = z
     delivery_type: z.enum(["DOMICILIO", "RECOGIDA", "LOCAL"]),
     delivery_fee: z.coerce.number().min(0).max(999_999),
     delivery_fee_retained: z.boolean().default(false),
+    delivery_fee_pending: z.boolean().default(false),
+    delivery_subsidy: z.number().nonnegative().max(1_000_000).multipleOf(0.01).optional(),
+    courier: z.union([z.string().uuid(), z.literal("external")]).optional(),
     payment_method: z.enum(["EFECTIVO", "TRANSFERENCIA", "MIXTO"]),
     // Solo en MIXTO: lo que paga en efectivo. La transferencia la calcula el
     // servidor (total − efectivo) para que el desglose siempre sume el total.
@@ -58,7 +61,7 @@ export async function createManualOrder(
 
   // RECOGIDA/LOCAL no llevan costo de domicilio
   const deliveryFee =
-    data.delivery_type === "DOMICILIO" ? Number(data.delivery_fee) : 0;
+    data.delivery_type === "DOMICILIO" && !data.delivery_fee_pending && data.delivery_subsidy === undefined ? Number(data.delivery_fee) : 0;
   // Si el pedido es exento (sin cargo de domicilio), no puede marcarse como retenido.
   const deliveryFeeRetained =
     data.delivery_fee_retained && deliveryFee > 0;
@@ -83,6 +86,8 @@ export async function createManualOrder(
     subtotal,
     deliveryFee,
     deliveryFeeRetained,
+    deliveryFeePending: data.delivery_type === "DOMICILIO" && data.delivery_fee_pending && data.delivery_subsidy === undefined,
+    deliverySubsidy: data.delivery_type === "DOMICILIO" ? data.delivery_subsidy : undefined,
     finalAdjustment,
     total,
     customerName: data.customer_name,
@@ -91,6 +96,7 @@ export async function createManualOrder(
       data.delivery_type === "DOMICILIO" ? data.customer_address : "",
     notes: data.notes,
     deliveryType: data.delivery_type,
+    courier: data.delivery_type === "DOMICILIO" ? data.courier : undefined,
     paymentMethod: data.payment_method,
     cashAmount: mixed?.cash ?? null,
     transferAmount: mixed?.transfer ?? null,

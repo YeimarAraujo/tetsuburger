@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Package,
   Settings,
+  Truck,
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
@@ -28,6 +29,7 @@ export interface AdminNavItem {
 export const ADMIN_NAV: AdminNavItem[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/admin/pedidos", label: "Pedidos", icon: ClipboardList },
+  { href: "/admin/domiciliarios", label: "Domiciliarios", icon: Truck },
   {
     href: "/admin/productos",
     label: "Productos",

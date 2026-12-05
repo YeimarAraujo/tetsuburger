@@ -81,6 +81,7 @@ function revalidateOrderViews() {
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin");
   revalidatePath("/admin/caja");
+  revalidatePath("/admin/domiciliarios");
 }
 
 /**
@@ -92,7 +93,8 @@ function revalidateOrderViews() {
 export async function updateOrderStatus(
   orderId: string,
   toStatus: OrderStatusValue,
-  cancellationReason?: string
+  cancellationReason?: string,
+  courierDelivery?: { courierId: string; cash: number; feePaid: number; expectedFee: number }
 ): Promise<ActionResult> {
   const check = await checkStaff();
   if (!check.ok) return { error: check.error };
@@ -102,8 +104,14 @@ export async function updateOrderStatus(
       orderId: z.string().uuid(),
       toStatus: z.enum(statusValues),
       reason: z.string().trim().max(200).default(""),
+      courierDelivery: z.object({
+        courierId: z.string().uuid(),
+        cash: z.number().nonnegative().max(9999999999.99).multipleOf(0.01),
+        feePaid: z.number().nonnegative().max(9999999999.99).multipleOf(0.01),
+        expectedFee: z.number().nonnegative().max(9999999999.99).multipleOf(0.01),
+      }).optional(),
     })
-    .safeParse({ orderId, toStatus, reason: cancellationReason ?? "" });
+    .safeParse({ orderId, toStatus, reason: cancellationReason ?? "", courierDelivery });
 
   if (!parsed.success) return { error: "Datos inválidos" };
   const { toStatus: to, reason } = parsed.data;
@@ -136,7 +144,16 @@ export async function updateOrderStatus(
     if (consumption.error) return { error: consumption.error };
   }
 
-  const { error: rpcError } = await supabase.rpc("change_order_status", {
+  const { error: rpcError } = to === "ENTREGADO" && parsed.data.courierDelivery
+    ? await supabase.rpc("record_courier_delivery", {
+      p_order: parsed.data.orderId,
+      p_courier: parsed.data.courierDelivery.courierId,
+      p_cash: parsed.data.courierDelivery.cash,
+      p_fee_paid: parsed.data.courierDelivery.feePaid,
+      p_expected_fee: parsed.data.courierDelivery.expectedFee,
+      p_actor: check.userId ?? null,
+    })
+    : await supabase.rpc("change_order_status", {
     p_order_id: parsed.data.orderId,
     p_to: to,
     p_actor: check.userId ?? null,
@@ -145,7 +162,7 @@ export async function updateOrderStatus(
 
   if (rpcError) {
     // PGRST202: la migración 0032 aún no está aplicada; se usa el camino anterior.
-    if (rpcError.code === "PGRST202") {
+    if (rpcError.code === "PGRST202" && !parsed.data.courierDelivery) {
       return legacyUpdateOrderStatus(parsed.data.orderId, to, reason);
     }
     if (rpcError.code === "P0001") return { error: rpcError.message };
@@ -573,6 +590,7 @@ const totalsSchema = z.object({
   orderId: z.string().uuid(),
   subtotal: z.number().min(0).max(10_000_000).optional(),
   deliveryFee: z.number().min(0).max(1_000_000).optional(),
+  subsidy: z.number().min(0).max(1_000_000).multipleOf(0.01).nullable().optional(),
   finalValue: z.number().min(0).max(10_000_000).optional(),
 });
 
@@ -587,7 +605,7 @@ const totalsSchema = z.object({
  */
 export async function updateOrderTotals(
   orderId: string,
-  patch: { subtotal?: number; deliveryFee?: number; finalValue?: number }
+  patch: { subtotal?: number; deliveryFee?: number; finalValue?: number; subsidy?: number | null }
 ): Promise<
   ActionResult & {
     subtotal?: number;
@@ -631,14 +649,17 @@ export async function updateOrderTotals(
     .update({
       subtotal: newSubtotal,
       delivery_fee: newFee,
+      ...(parsed.data.deliveryFee !== undefined ? { delivery_fee_pending: false } : {}),
+      ...(parsed.data.subsidy !== undefined ? { delivery_subsidy: parsed.data.subsidy } : {}),
       final_adjustment: adj,
       total: newTotal,
     })
     .eq("id", order.id)
+    .not("status", "in", "(ENTREGADO,CANCELADO)")
     .select("*")
     .maybeSingle();
 
-  if (error) {
+  if (error || !updated) {
     console.error("updateOrderTotals failed", error);
     return { error: "No se pudo actualizar el pedido" };
   }
