@@ -21,8 +21,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { InfoTip } from "@/components/ui/info-tip";
-import { CourierSettlementCard } from "@/components/admin/courier-settlements";
-import type { CourierSettlement } from "@/features/couriers/types";
 
 export interface ClosingRow {
   id: string;
@@ -43,7 +41,7 @@ function bogotaToday(): string {
   }).format(new Date());
 }
 
-export function ClosingsManager({ rows, settlements }: { rows: ClosingRow[]; settlements: CourierSettlement[] }) {
+export function ClosingsManager({ rows }: { rows: ClosingRow[] }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -84,12 +82,7 @@ export function ClosingsManager({ rows, settlements }: { rows: ClosingRow[]; set
 
   return (
     <>
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-muted-foreground">
-            Si recreas un cierre, las entregas y los pagos registrados de sus domiciliarios se conservan.
-          </p>
-        </div>
+      <div className="flex justify-end">
         <Button onClick={() => setDialogOpen(true)}>
           <Plus className="size-4" />
           Cerrar día
@@ -122,11 +115,6 @@ export function ClosingsManager({ rows, settlements }: { rows: ClosingRow[]; set
                         Efectivo esperado: {formatCOP(Number(row.details.caja_esperada))}
                       </p>
                     ) : null}
-                    {Number(row.details?.domicilios_sin_asignacion ?? 0) > 0 && (
-                      <p className="text-xs text-amber-700 dark:text-amber-300">
-                        {String(row.details.domicilios_sin_asignacion)} domicilios entregados sin asignación
-                      </p>
-                    )}
                   </div>
                 </div>
 
@@ -166,8 +154,7 @@ export function ClosingsManager({ rows, settlements }: { rows: ClosingRow[]; set
                       Gastos
                       <InfoTip
                         content={{
-                          what: "Gastos operativos del día, incluidos los domicilios que cubre Tetsu en pedidos entregados.",
-                          formula: "Gastos operativos + domicilios cubiertos",
+                          what: "Gastos operativos registrados en el cierre.",
                         }}
                       />
                     </p>
@@ -183,7 +170,7 @@ export function ClosingsManager({ rows, settlements }: { rows: ClosingRow[]; set
                       Utilidad
                       <InfoTip
                         content={{
-                          what: "Ganancia del día después de descontar el costo de lo vendido y los gastos.",
+                          what: "Ganancia de la operación de productos después de descontar su costo y los gastos del cierre.",
                           formula: "ventas − costo de lo vendido − gastos",
                         }}
                       />
@@ -208,13 +195,6 @@ export function ClosingsManager({ rows, settlements }: { rows: ClosingRow[]; set
                   <Trash2 className="size-3.5" />
                 </Button>
               </CardContent>
-              {settlements.some((settlement) => settlement.closing_date === row.closing_date) && (
-                <div className="space-y-2 px-4 pb-4">
-                  <h3 className="text-sm font-semibold">Liquidación de domiciliarios</h3>
-                  {settlements.filter((settlement) => settlement.closing_date === row.closing_date)
-                    .map((settlement) => <CourierSettlementCard key={settlement.id} row={settlement} />)}
-                </div>
-              )}
             </Card>
           ))
         )}
@@ -229,7 +209,6 @@ export function ClosingsManager({ rows, settlements }: { rows: ClosingRow[]; set
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               Se guardarán las ventas, los costos, el efectivo esperado y los gastos del día.
-              Las entregas pendientes de liquidar se agruparán por domiciliario según su fecha de entrega en Bogotá.
             </p>
             <div className="space-y-2">
               <Label htmlFor="closing-date">Fecha a cerrar</Label>

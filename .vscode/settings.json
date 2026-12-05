@@ -1,0 +1,6 @@
+{
+    "java.compile.nullAnalysis.mode": "automatic",
+    "dart.flutterRunAdditionalArgs": [
+      "--dart-define-from-file=dart-defines.local.json"
+    ]
+}

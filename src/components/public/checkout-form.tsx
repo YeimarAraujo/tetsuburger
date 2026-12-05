@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -16,6 +16,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  ADDRESS_MIN,
+  CHECKOUT_MESSAGES,
   fieldForServerError,
   validateCustomer,
   type FieldErrors,
@@ -32,19 +34,30 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { TrackView } from "@/components/public/track-view";
+import { DeliveryPointMap, deliveryMapConfigured, type DeliveryPoint } from "@/components/delivery-point-map";
 import { unlockedBenefits, type PublicPromotion } from "@/lib/promotions";
 import {
   isTurnstileEnabled,
   TurnstileWidget,
 } from "@/components/public/turnstile-widget";
 
+type CheckoutZone = { id: string; name: string; mode: string; center: DeliveryPoint | null };
+type CheckoutQuote = {
+  quoteId: string;
+  fee: number | null;
+  expiresAt: string;
+  breakdown: { timeSurcharge: number; zoneSurcharge: number } | null;
+};
+
 export function CheckoutForm({
   deliveryFee,
   deliveryFeeAconvenir,
+  dynamicPricing = false,
   promos = [],
 }: {
   deliveryFee: number;
   deliveryFeeAconvenir?: boolean;
+  dynamicPricing?: boolean;
   promos?: PublicPromotion[];
 }) {
   const router = useRouter();
@@ -63,7 +76,88 @@ export function CheckoutForm({
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [address, setAddress] = useState("");
+  const [zones, setZones] = useState<CheckoutZone[]>([]);
+  const [zoneId, setZoneId] = useState("");
+  const [point, setPoint] = useState<DeliveryPoint | undefined>();
+  const [showMap, setShowMap] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [quote, setQuote] = useState<CheckoutQuote | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteMessage, setQuoteMessage] = useState("");
+  const quoteRequest = useRef<AbortController | null>(null);
   const turnstileEnabled = isTurnstileEnabled();
+
+  useEffect(() => {
+    if (!dynamicPricing) return;
+    const controller = new AbortController();
+    fetch("/api/v1/delivery/zones", { signal: controller.signal })
+      .then((response) => response.json())
+      .then((result) => {
+        if (result.success) setZones(result.data);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [dynamicPricing]);
+
+  useEffect(() => {
+    if (!quote) return;
+    const timeout = setTimeout(() => {
+      setQuote(null);
+      setQuoteMessage("La cotización venció. Consulta el valor de nuevo.");
+    }, Math.max(0, Date.parse(quote.expiresAt) - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [quote]);
+
+  function resetQuote() {
+    quoteRequest.current?.abort();
+    setQuote(null);
+    setQuoting(false);
+    setQuoteMessage("");
+  }
+
+  function locateDeliveryPoint() {
+    resetQuote();
+    if (!navigator.geolocation) {
+      setQuoteMessage("Tu navegador no ofrece ubicación. Puedes cotizar con la dirección escrita.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setPoint({ latitude: coords.latitude, longitude: coords.longitude });
+      setLocating(false);
+    }, () => {
+      setLocating(false);
+      setQuoteMessage("Puedes cotizar con la dirección escrita si no compartes tu ubicación.");
+    }, { timeout: 8000, enableHighAccuracy: true });
+  }
+
+  async function requestQuote() {
+    resetQuote();
+    if (address.trim().length < ADDRESS_MIN) {
+      showErrors({ ...errors, customer_address: CHECKOUT_MESSAGES.address });
+      return;
+    }
+    const controller = new AbortController();
+    quoteRequest.current = controller;
+    setQuoting(true);
+    try {
+      const response = await fetch("/api/v1/delivery/quote", {
+        signal: controller.signal,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address, zoneId: zoneId || null, destination: point }),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (result.success) setQuote(result.data);
+      else setQuoteMessage(result.error?.message ?? "No pudimos cotizar. Intenta de nuevo.");
+    } catch {
+      if (!controller.signal.aborted) setQuoteMessage("No pudimos cotizar. Intenta de nuevo.");
+    } finally {
+      if (!controller.signal.aborted) setQuoting(false);
+    }
+  }
 
   function clearError(field: keyof FieldErrors) {
     setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
@@ -79,7 +173,10 @@ export function CheckoutForm({
   const isDelivery = deliveryType === "DOMICILIO";
   // Promoción por monto: el servidor es quien decide; aquí solo se anticipa.
   const freeDelivery = unlockedBenefits(promos, subtotal, deliveryType).freeDelivery;
-  const fee = isDelivery && !deliveryFeeAconvenir && !freeDelivery ? deliveryFee : 0;
+  const pendingDeliveryFee = isDelivery && !freeDelivery
+    && (dynamicPricing ? !quote || quote.fee === null : deliveryFeeAconvenir);
+  const fee = isDelivery && !pendingDeliveryFee && !freeDelivery
+    ? (dynamicPricing ? quote?.fee ?? 0 : deliveryFee) : 0;
   const total = subtotal + fee;
 
   if (items.length === 0 && !submitting) {
@@ -110,6 +207,10 @@ export function CheckoutForm({
 
     if (turnstileEnabled && !turnstileToken) {
       toast.error("Completa la verificación de seguridad antes de continuar.");
+      return;
+    }
+    if (dynamicPricing && isDelivery && !quote) {
+      setQuoteMessage("Consulta el valor del domicilio antes de confirmar.");
       return;
     }
 
@@ -152,7 +253,10 @@ export function CheckoutForm({
         attemptRef.current = attempt;
         try { sessionStorage.setItem(`checkout:${signature}`, attempt.id); } catch { /* El intento sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
       }
-      result = await placeOrder({ ...customer, checkout_attempt: attempt.id }, payloadItems);
+      result = await placeOrder({
+        ...customer, checkout_attempt: attempt.id,
+        delivery_quote: isDelivery ? quote?.quoteId : undefined,
+      }, payloadItems);
       if (result.confirmationToken) {
         try { sessionStorage.removeItem(`checkout:${signature}`); } catch { /* El intento sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
         attemptRef.current = null;
@@ -282,6 +386,7 @@ export function CheckoutForm({
               value={deliveryType}
               onChange={(v) => {
                 setDeliveryType(v);
+                resetQuote();
                 clearError("customer_address");
               }}
               options={[
@@ -290,6 +395,8 @@ export function CheckoutForm({
                   label: "Domicilio",
                   hint: unlockedBenefits(promos, subtotal, "DOMICILIO").freeDelivery
                     ? "¡Gratis!"
+                    : dynamicPricing
+                      ? "Cotiza con tu dirección"
                     : deliveryFeeAconvenir
                       ? "Valor a convenir"
                       : deliveryFee > 0
@@ -321,9 +428,70 @@ export function CheckoutForm({
                 maxLength={200}
                 aria-invalid={Boolean(errors.customer_address)}
                 aria-describedby={errors.customer_address ? "customer_address-error" : undefined}
-                onChange={() => clearError("customer_address")}
+                value={address}
+                onChange={(event) => {
+                  setAddress(event.target.value);
+                  setPoint(undefined);
+                  resetQuote();
+                  clearError("customer_address");
+                }}
               />
             </Field>
+
+            {dynamicPricing && isDelivery && (
+              <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
+                <Label htmlFor="delivery_zone">Barrio de entrega</Label>
+                <select
+                  id="delivery_zone"
+                  value={zoneId}
+                  onChange={(event) => { setZoneId(event.target.value); resetQuote(); }}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                >
+                  <option value="">Mi barrio requiere revisión</option>
+                  {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+                </select>
+                <p className="text-xs text-muted-foreground">Comparte tu ubicación si estás en la dirección de entrega.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={locateDeliveryPoint} disabled={locating || quoting}>
+                    <MapPin className="size-4" />
+                    {locating ? "Buscando ubicación…" : "Usar mi ubicación"}
+                  </Button>
+                  {deliveryMapConfigured && (
+                    <Button type="button" variant="outline" onClick={() => setShowMap(!showMap)}>
+                      {showMap ? "Cerrar mapa" : "Elegir en mapa"}
+                    </Button>
+                  )}
+                  {point && (
+                    <>
+                      <Button asChild variant="link">
+                        <a href={`https://www.google.com/maps/search/?api=1&query=${point.latitude},${point.longitude}`} target="_blank" rel="noreferrer">
+                          Revisar punto
+                        </a>
+                      </Button>
+                      <Button type="button" variant="ghost" onClick={() => { setPoint(undefined); resetQuote(); }}>
+                        Quitar punto
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {showMap && deliveryMapConfigured && (
+                  <DeliveryPointMap
+                    key={zoneId}
+                    point={point}
+                    center={zones.find((zone) => zone.id === zoneId)?.center ?? undefined}
+                    onChange={(value) => { setPoint(value); resetQuote(); }}
+                  />
+                )}
+                <Button type="button" variant="secondary" onClick={requestQuote} disabled={quoting || locating || submitting}>
+                  {quoting ? "Consultando…" : point ? "Confirmar punto y cotizar" : "Cotizar domicilio"}
+                </Button>
+                <div aria-live="polite" className="text-sm">
+                  {quoteMessage || (quote && (quote.fee === null
+                    ? "Valor a convenir por WhatsApp. Puedes enviar tu pedido."
+                    : `Domicilio cotizado en ${formatCOP(quote.fee)}.`))}
+                </div>
+              </div>
+            )}
 
             <Field id="notes" label="Nota para el pedido" optional>
               <Textarea
@@ -404,10 +572,10 @@ export function CheckoutForm({
               <span>Domicilio</span>
               <span className="font-semibold text-emerald-600">¡Gratis!</span>
             </div>
-          ) : isDelivery && deliveryFeeAconvenir ? (
+          ) : pendingDeliveryFee ? (
             <div className="flex justify-between text-sm text-muted-foreground">
               <span>Domicilio</span>
-              <span className="font-medium">Valor a convenir</span>
+              <span className="font-medium">{dynamicPricing && !quote ? "Por cotizar" : "Valor a convenir"}</span>
             </div>
           ) : fee > 0 ? (
             <div className="flex justify-between text-sm text-muted-foreground">
@@ -415,14 +583,20 @@ export function CheckoutForm({
               <span>{formatCOP(fee)}</span>
             </div>
           ) : null}
+          {isDelivery && fee > 0 && quote?.breakdown && (
+            <div className="space-y-1 text-xs text-muted-foreground">
+              {quote.breakdown.timeSurcharge > 0 && <p>Recargo de horario de {formatCOP(quote.breakdown.timeSurcharge)}</p>}
+              {quote.breakdown.zoneSurcharge > 0 && <p>Recargo de barrio de {formatCOP(quote.breakdown.zoneSurcharge)}</p>}
+            </div>
+          )}
           <div className="flex justify-between text-base font-bold">
-            <span>{isDelivery && deliveryFeeAconvenir && !freeDelivery ? "Total sin domicilio" : "Total"}</span>
+            <span>{pendingDeliveryFee ? "Total sin domicilio" : "Total"}</span>
             <span className="text-primary">{formatCOP(total)}</span>
           </div>
           <div
             className={cn(
               "rounded-lg border px-3 py-2.5 text-sm",
-              isDelivery && deliveryFeeAconvenir && !freeDelivery
+              pendingDeliveryFee
                 ? "border-amber-500/30 bg-amber-500/5 text-orange-900 dark:text-amber-400"
                 : "border-transparent bg-muted/40 text-muted-foreground"
             )}
@@ -430,9 +604,11 @@ export function CheckoutForm({
             {isDelivery
               ? freeDelivery
                 ? "Por tu compra el domicilio va por nuestra cuenta, sin costo para ti."
-                : deliveryFeeAconvenir
+                : pendingDeliveryFee
                   ? "El valor del domicilio está sujeto a cambios según tu zona, la distancia y la hora. Lo confirmamos contigo por WhatsApp antes de enviar tu pedido. No está incluido en el total."
-                  : "El domicilio se confirma por WhatsApp según distancia y hora."
+                  : dynamicPricing
+                    ? "El total incluye el domicilio cotizado."
+                    : "El domicilio se confirma por WhatsApp según distancia y hora."
               : "Te avisaremos por WhatsApp para que puedas pasar a recoger tu pedido."}
           </div>
         </CardContent>
@@ -452,6 +628,7 @@ export function CheckoutForm({
         disabled={
           submitting ||
           isPending ||
+          (dynamicPricing && isDelivery && (!quote || quoting)) ||
           (turnstileEnabled && !turnstileToken)
         }
       >

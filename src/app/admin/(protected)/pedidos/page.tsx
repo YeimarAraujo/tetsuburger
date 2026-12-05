@@ -37,7 +37,7 @@ export default async function OrdersPage({
     typeof params.fecha === "string" ? params.fecha : "";
   const selectedDate = isValidDate(requestedDate) ? requestedDate : today;
 
-  const [orders, settings, productsRes, addonsRes, productAddonsRes, me, historyRes] = await Promise.all([
+  const [orders, settings, productsRes, addonsRes, productAddonsRes, me, historyRes, dispatchFlags] = await Promise.all([
     supabase
       .from("orders")
       .select("*, items:order_items(*, order_item_addons(*))")
@@ -68,6 +68,7 @@ export default async function OrdersPage({
       .gte("created_at", `${selectedDate}T00:00:00-05:00`)
       .lte("created_at", `${selectedDate}T23:59:59-05:00`)
       .order("created_at", { ascending: false }),
+    supabase.from("settings").select("key,value").in("key", ["delivery_module_enabled", "delivery_driver_app_enabled"]),
   ]);
 
   const deliveryFeeBusiness = Number(settings.data?.value ?? 0);
@@ -142,6 +143,7 @@ export default async function OrdersPage({
         deliveryFeeBusiness={deliveryFeeBusiness}
         couriers={couriers.data ?? []}
         couriersAvailable={!couriers.error}
+        dispatchEnabled={dispatchFlags.data?.length === 2 && dispatchFlags.data.every((row) => row.value === true)}
         products={products}
         initialMuted={initialMuted}
         historyOrders={(historyRes.data ?? []) as DayOrder[]}

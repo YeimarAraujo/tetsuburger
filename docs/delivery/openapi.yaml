@@ -1,0 +1,376 @@
+openapi: 3.1.0
+info:
+  title: Tetsu Delivery
+  version: 1.0.0
+servers:
+  - url: /api/v1
+paths:
+  /delivery/zones:
+    get:
+      summary: Zonas y modos de cobro
+      security: []
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /delivery/quote:
+    post:
+      summary: Cotizar domicilio
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteInput'
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/me:
+    get:
+      summary: Cuenta y disponibilidad
+      security: [{ driverToken: [] }]
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/availability:
+    patch:
+      summary: Actualizar disponibilidad
+      security: [{ driverToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailabilityInput'
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/offers:
+    get:
+      summary: Ofertas vigentes sin datos de contacto
+      security: [{ driverToken: [] }]
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/active-delivery:
+    get:
+      summary: Entrega activa y datos de contacto del titular
+      security: [{ driverToken: [] }]
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/deliveries/history:
+    get:
+      summary: Últimas 50 entregas completadas
+      security: [{ driverToken: [] }]
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/deliveries/{id}/accept:
+    post:
+      summary: Aceptar oferta de forma idempotente
+      security: [{ driverToken: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionInput'
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/deliveries/{id}/complete:
+    post:
+      summary: Confirmar entrega por transferencia
+      security: [{ driverToken: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionInput'
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/deliveries/{id}/route:
+    get:
+      summary: Consultar ruta y enlace de navegación
+      security: [{ driverToken: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/deliveries/{id}/location:
+    post:
+      summary: Actualizar GPS de una asignación en camino
+      security: [{ driverToken: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationInput'
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/devices:
+    post:
+      summary: Registrar dispositivo Android
+      security: [{ driverToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceInput'
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /driver/devices/{id}:
+    delete:
+      summary: Desvincular dispositivo
+      security: [{ driverToken: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /admin/delivery/jobs/{id}/location:
+    get:
+      summary: Consultar ubicación como personal del negocio
+      security: [{ staffSession: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /internal/delivery/push:
+    post:
+      summary: Procesar avisos pendientes
+      security: [{ workerToken: [] }]
+      responses:
+        '200':
+          description: Operación exitosa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Success'
+        default:
+          description: Solicitud inválida, acceso denegado, conflicto o servicio no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    driverToken: { type: http, scheme: bearer, bearerFormat: JWT }
+    workerToken: { type: http, scheme: bearer }
+    staffSession: { type: apiKey, in: cookie, name: Supabase-session }
+  schemas:
+    Success:
+      type: object
+      required: [success, data, requestId]
+      properties:
+        success: { const: true }
+        data: {}
+        requestId: { type: string, format: uuid }
+    Error:
+      type: object
+      required: [success, error, requestId]
+      properties:
+        success: { const: false }
+        requestId: { type: string, format: uuid }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [DELIVERY_ALREADY_ASSIGNED, DELIVERY_UNAVAILABLE, CASH_REQUIRES_STAFF] }
+            message: { type: string }
+    AvailabilityInput:
+      type: object
+      required: [available]
+      properties:
+        available: { type: boolean }
+    VersionInput:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+    DeviceInput:
+      type: object
+      required: [token, platform]
+      properties:
+        token: { type: string }
+        platform: { const: android }
+    Coordinates:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+    LocationInput:
+      allOf:
+        - $ref: '#/components/schemas/Coordinates'
+        - type: object
+          required: [accuracy, capturedAt, version]
+          properties:
+            accuracy: { type: number, minimum: 0, maximum: 200 }
+            capturedAt: { type: string, format: date-time }
+            version: { type: integer, minimum: 1 }
+            heading: { type: number, minimum: 0, exclusiveMaximum: 360 }
+            speed: { type: number, minimum: 0, maximum: 100 }
+    QuoteInput:
+      type: object
+      required: [address, zoneId]
+      properties:
+        address: { type: string }
+        zoneId: { type: [string, 'null'], format: uuid }
+        destination:
+          $ref: '#/components/schemas/Coordinates'

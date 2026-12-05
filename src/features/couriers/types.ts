@@ -6,6 +6,8 @@ export interface CourierOption {
 
 export interface Courier extends CourierOption {
   phone: string;
+  auth_user_id?: string | null;
+  available?: boolean;
 }
 
 export interface CourierSettlement {

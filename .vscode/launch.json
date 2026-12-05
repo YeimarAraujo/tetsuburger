@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Tetsu Delivery · Android local",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/tetsu_delivery",
+      "program": "${workspaceFolder}/tetsu_delivery/lib/main.dart"
+    }
+  ]
+}

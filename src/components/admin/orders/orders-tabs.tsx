@@ -18,6 +18,7 @@ export function OrdersTabs({
   today,
   couriers,
   couriersAvailable,
+  dispatchEnabled,
 }: {
   initialTab: "live" | "history";
   initialOrders: BoardOrder[];
@@ -29,6 +30,7 @@ export function OrdersTabs({
   today: string;
   couriers: CourierOption[];
   couriersAvailable: boolean;
+  dispatchEnabled?: boolean;
 }) {
   return (
     <Tabs defaultValue={initialTab} className="w-full gap-4">
@@ -51,6 +53,7 @@ export function OrdersTabs({
           initialMuted={initialMuted}
           couriers={couriers}
           couriersAvailable={couriersAvailable}
+          dispatchEnabled={dispatchEnabled}
         />
       </TabsContent>
 

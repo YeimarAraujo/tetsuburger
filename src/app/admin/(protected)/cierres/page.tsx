@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { ClosingsManager, type ClosingRow } from "@/components/admin/closings-manager";
 import { PageHeader } from "@/components/admin/page-header";
-import { listCourierSettlements } from "@/features/couriers/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +11,10 @@ export const metadata = {
 export default async function ClosingsPage() {
   const supabase = await createClient();
 
-  const [{ data: rawRows }, { settlements }] = await Promise.all([supabase
+  const { data: rawRows } = await supabase
     .from("daily_closings")
     .select("*")
-    .order("closing_date", { ascending: false }), listCourierSettlements()]);
+    .order("closing_date", { ascending: false });
 
   const rows = ((rawRows ?? []) as unknown as ClosingRow[]).map((r) => ({
     ...r,
@@ -31,7 +30,7 @@ export default async function ClosingsPage() {
         description="Congela los totales de cada día. Los cierres son inmutables."
       />
 
-      <ClosingsManager rows={rows} settlements={settlements} />
+      <ClosingsManager rows={rows} />
     </div>
   );
 }

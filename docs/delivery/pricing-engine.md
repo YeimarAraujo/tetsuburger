@@ -1,0 +1,17 @@
+# Tarifas y cotización
+
+El checkout actual lee la tarifa fija o la modalidad a convenir de `settings`. La acción `placeOrder` verifica el horario, recalcula productos y promociones y persiste mediante `save_order`. Los pedidos manuales ya registran el precio acordado.
+
+La modalidad dinámica usa un plan activo de cocina y barrios con modalidades NORMAL, SURCHARGE, FIXED, MANUAL y BLOCKED. La tarifa se obtiene de la distancia de ruta entre cocina y destino, las franjas en Bogotá y los recargos. Cada franja usa inicio inclusivo y final exclusivo. Si cruza medianoche, la madrugada corresponde al día de inicio. Gana la prioridad más alta.
+
+El radio de cada barrio es un parámetro operativo definido por administración con coordenadas verificadas. Solo habilita cálculo automático dentro de esa cobertura. La dirección escrita queda disponible para revisión operativa. Los sectores sin cobertura comprobable pasan a cotización manual. Una zona bloqueada rechaza la solicitud cuando se selecciona o cuando el punto cae dentro de su radio registrado.
+
+La cotización usa la hora del servidor, queda ligada a la sesión del navegador y guarda las reglas y los importes aceptados. El pedido y el consumo ocurren en la misma transacción. Las promociones de productos se vuelven a validar en el servidor. La distancia del proveedor se usa durante el cálculo y el registro conserva los importes comerciales, junto con las coordenadas que confirmó el usuario.
+
+Las tarifas dinámicas requieren un plan activo con coordenadas confirmadas y ambas opciones de configuración `delivery_module_enabled` y `delivery_dynamic_pricing_enabled`. La migración crea estructuras vacías. Los valores de ejemplo del documento maestro se usan en las pruebas.
+
+En **Domiciliarios → Tarifas y cobertura**, un administrador guarda la cocina, las reglas y los barrios. Cada cambio de plan genera una versión nueva sin alterar cotizaciones vigentes. Si la clave web está configurada, el administrador puede elegir la cocina en el mapa y el cliente puede elegir el destino con un marcador arrastrable. En el checkout también se puede compartir el GPS o enviar la dirección escrita para revisión. [Documentación de marcadores en Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/advanced-markers/draggable-markers)
+
+Para el precio automático se requiere una coincidencia precisa única en Geocoding API, dentro del mismo barrio configurado que el punto confirmado y a 100 metros o menos de dicho punto. Las coincidencias parciales, ambiguas o fuera del radio pasan a revisión. La cocina sigue siendo el origen comercial y el catálogo define las reglas de cada barrio. La geocodificación se usa durante el cálculo y su resultado no se guarda. La clave `GOOGLE_MAPS_SERVER_KEY` debe tener habilitadas Geocoding API y Routes API. [Documentación de Google sobre coincidencias y precisión](https://developers.google.com/maps/documentation/geocoding/guides-v3/requests-geocoding)
+
+`POST /api/v1/delivery/quote` recibe `{ address, zoneId, destination? }`, donde `zoneId` acepta `null` y `destination` lleva latitud y longitud. Persiste la sesión en una cookie HTTP-only y devuelve identificador, vigencia y desglose. `GET /api/v1/delivery/zones` publica identificador, nombre, modalidad y centro opcional de las zonas activas. El centro sirve para orientar la vista del mapa. El cliente confirma el destino mediante una acción explícita.
