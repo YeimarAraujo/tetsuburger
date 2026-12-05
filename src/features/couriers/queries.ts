@@ -14,7 +14,13 @@ export async function listCourierSettlements() {
       .order("delivered_at", { referencedTable: "courier_deliveries" })
       .order("created_at", { referencedTable: "courier_transactions" })
       .range(offset, offset + pageSize - 1);
-    if (error) return { settlements: [], unavailable: true };
+    if (error) {
+      console.error("No se pudieron consultar las liquidaciones de domiciliarios", {
+        code: error.code,
+        message: error.message,
+      });
+      return { settlements: [], unavailable: true };
+    }
     settlements.push(...(data as CourierSettlement[]));
     if (data.length < pageSize) return { settlements, unavailable: false };
   }

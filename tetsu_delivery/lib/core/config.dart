@@ -1,0 +1,46 @@
+class AppConfig {
+  static const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+  static const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+  static const apiUrl = String.fromEnvironment('TETSU_API_BASE_URL');
+  static const environment = String.fromEnvironment(
+    'APP_ENV',
+    defaultValue: 'local',
+  );
+  static const gpsEnabled = bool.fromEnvironment('DELIVERY_GPS_ENABLED');
+  static const embeddedMaps = bool.fromEnvironment('DELIVERY_EMBEDDED_MAPS');
+
+  static const firebaseAppId = String.fromEnvironment('FIREBASE_APP_ID');
+  static const firebaseProjectId = String.fromEnvironment(
+    'FIREBASE_PROJECT_ID',
+  );
+  static const firebaseApiKey = String.fromEnvironment(
+    'FIREBASE_ANDROID_API_KEY',
+  );
+  static const firebaseSenderId = String.fromEnvironment('FIREBASE_SENDER_ID');
+  static const pushConfigured =
+      firebaseAppId != '' &&
+      firebaseProjectId != '' &&
+      firebaseApiKey != '' &&
+      firebaseSenderId != '';
+
+  static final invalidFields = List<String>.unmodifiable([
+    if (!_usableUrl(supabaseUrl)) 'SUPABASE_URL',
+    if (supabaseKey.trim().isEmpty) 'SUPABASE_PUBLISHABLE_KEY',
+    if (!_usableUrl(apiUrl)) 'TETSU_API_BASE_URL',
+  ]);
+
+  static bool _usableUrl(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment ||
+        uri.hasQuery) {
+      return false;
+    }
+    return uri.scheme == 'https' ||
+        (environment == 'local' &&
+            uri.scheme == 'http' &&
+            {'127.0.0.1', 'localhost', '10.0.2.2'}.contains(uri.host));
+  }
+}

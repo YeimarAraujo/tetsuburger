@@ -8,24 +8,33 @@ import type { NextConfig } from "next";
  * `'unsafe-inline'` y `'unsafe-eval'` siguen siendo necesarios por los scripts
  * inline de Next y el runtime de desarrollo; un nonce rompería el ISR.
  */
-const csp = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://va.vercel-scripts.com",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.supabase.co",
-  "font-src 'self' data:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com https://vitals.vercel-insights.com https://va.vercel-scripts.com",
-  "frame-src https://challenges.cloudflare.com",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "object-src 'none'",
-  "upgrade-insecure-requests",
-  "report-uri /api/csp-report",
-].join("; ");
+function csp(withMaps = false) {
+  const mapScripts = withMaps ? " https://maps.googleapis.com https://maps.gstatic.com" : "";
+  const mapResources = withMaps ? `${mapScripts} https://mapsresources-pa.googleapis.com` : "";
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://va.vercel-scripts.com${mapScripts}`,
+    `style-src 'self' 'unsafe-inline'${withMaps ? " https://fonts.googleapis.com" : ""}`,
+    `img-src 'self' data: blob: https://*.supabase.co${mapResources}`,
+    `font-src 'self' data:${withMaps ? " https://fonts.gstatic.com" : ""}`,
+    `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com https://vitals.vercel-insights.com https://va.vercel-scripts.com${mapResources}${withMaps ? " https://csi.gstatic.com" : ""}`,
+    "frame-src https://challenges.cloudflare.com",
+    ...(withMaps ? ["worker-src 'self' blob:"] : []),
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+    "upgrade-insecure-requests",
+    "report-uri /api/csp-report",
+  ].join("; ");
+}
+
+const mapHeaders = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
+  ? [{ key: "Content-Security-Policy-Report-Only", value: csp(true) }]
+  : [];
 
 const securityHeaders = [
-  { key: "Content-Security-Policy-Report-Only", value: csp },
+  { key: "Content-Security-Policy-Report-Only", value: csp() },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -61,6 +70,14 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      {
+        source: "/checkout",
+        headers: [
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
+          ...mapHeaders,
+        ],
+      },
+      ...(mapHeaders.length ? [{ source: "/admin/domiciliarios/tarifas", headers: mapHeaders }] : []),
     ];
   },
 };

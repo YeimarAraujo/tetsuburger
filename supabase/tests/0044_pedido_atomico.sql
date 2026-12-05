@@ -27,6 +27,8 @@ begin
   perform change_order_status(order_id_test,'EN_CAMINO');
   perform record_courier_delivery(order_id_test,driver,30000,6000,6000,null);
   perform close_operating_day((now() at time zone 'America/Bogota')::date,null);
+  assert not exists(select 1 from courier_deliveries where order_id=order_id_test);
+  perform prepare_courier_settlements((now() at time zone 'America/Bogota')::date);
   assert exists(select 1 from courier_deliveries where order_id=order_id_test and rate=6000 and fee_paid=6000 and cash=30000);
 end;
 $$;

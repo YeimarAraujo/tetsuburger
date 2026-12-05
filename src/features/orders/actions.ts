@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { site } from "@/config/site";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,6 +16,7 @@ import {
   persistOrder,
 } from "@/features/orders/order-builder";
 import { resolveOrderPromotions } from "@/features/promotions/server";
+import { isDynamicPricingEnabled, loadCheckoutQuote, QUOTE_COOKIE, quoteCredentials, quoteSessionSchema } from "@/features/delivery/quote-service";
 
 export interface PlaceOrderResult {
   error?: string;
@@ -27,6 +28,7 @@ export interface PlaceOrderResult {
 
 const customerSchema = z.object({
   checkout_attempt: z.string().uuid().optional(),
+  delivery_quote: z.string().uuid().optional(),
   customer_name: z.string().trim().min(NAME_MIN, CHECKOUT_MESSAGES.name).max(80),
   customer_phone: z
     .string()
@@ -140,12 +142,29 @@ export async function placeOrder(
     lines: built.lines,
   });
 
-  const deliveryFeePending = isDelivery && !promo.freeDelivery && settings.delivery_fee_a_convenir === true;
-  const deliveryFee = isDelivery && !promo.freeDelivery && !deliveryFeePending ? settingsDeliveryFee : 0;
+  let orderQuote: { id: string; sessionHash: string; addressHash: string } | undefined;
+  let quote: { fee: number | null } | null = null;
+  if (isDelivery && (isDynamicPricingEnabled(settings) || customer.delivery_quote)) {
+    const session = quoteSessionSchema.safeParse((await cookies()).get(QUOTE_COOKIE)?.value);
+    if (!attempt || !customer.delivery_quote || !session.success) {
+      return { error: "Cotiza el domicilio antes de confirmar." };
+    }
+    orderQuote = { id: customer.delivery_quote, ...quoteCredentials(session.data, customer.customer_address) };
+    try {
+      quote = await loadCheckoutQuote(orderQuote.id, orderQuote);
+    } catch {
+      return { error: "No se pudo verificar la cotización del domicilio. Intenta de nuevo." };
+    }
+    if (!quote) return { error: "Cotiza el domicilio de nuevo antes de confirmar." };
+  }
+  const deliveryFeePending = isDelivery && !promo.freeDelivery
+    && (quote ? quote.fee === null : settings.delivery_fee_a_convenir === true);
+  const deliveryFee = isDelivery && !promo.freeDelivery && !deliveryFeePending ? quote?.fee ?? settingsDeliveryFee : 0;
   const total = subtotal + deliveryFee;
 
   const persisted = await persistOrder({
     checkoutAttempt: attempt,
+    deliveryQuote: orderQuote,
     origin: "WEB",
     status: "PENDIENTE",
     lines: built.lines,

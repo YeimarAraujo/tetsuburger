@@ -9,14 +9,14 @@ export async function GET() {
   if (unavailable) return new Response("No se pudieron consultar las liquidaciones", { status: 500 });
 
   const money = (amount: number) => Number(amount).toFixed(2).replace(".", ",");
-  const lines = ["Cierre;Domiciliario;Pedido;Fecha de entrega;Valor del domicilio;Efectivo para el negocio;Domicilio cobrado directo;Por pagar en el cierre;Por rendir en el cierre"];
+  const lines = ["Cierre;Domiciliario;Pedido;Fecha de entrega;Valor del domicilio;Pagado en el cierre;Por pagar en el cierre"];
   for (const settlement of settlements) {
     const totals = settlementTotals(settlement);
     for (const [index, delivery] of settlement.courier_deliveries.entries()) {
       lines.push([
         settlement.closing_date, csvText(settlement.courier_name), csvText(delivery.order_number),
-        bogotaDate(delivery.delivered_at), money(delivery.rate), money(delivery.cash), money(delivery.fee_paid),
-        index === 0 ? money(totals.payable) : "", index === 0 ? money(totals.toReturn) : "",
+        bogotaDate(delivery.delivered_at), money(delivery.rate),
+        index === 0 ? money(totals.earned - totals.payable) : "", index === 0 ? money(totals.payable) : "",
       ].join(";"));
     }
   }

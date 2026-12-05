@@ -7,6 +7,7 @@ import { settlementTotals, type CourierSettlement } from "@/features/couriers/ty
 import { formatCOP, formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 const movementLabels = {
   PAGO: "Pago al domiciliario",
@@ -15,12 +16,9 @@ const movementLabels = {
 };
 
 export function CourierSettlementCard({ row }: { row: CourierSettlement }) {
-  const [kind, setKind] = useState<keyof typeof movementLabels>("PAGO");
   const [saving, setSaving] = useState(false);
   const request = useRef<{ key: string; id: string } | null>(null);
   const totals = settlementTotals(row);
-  const limit = kind === "PAGO" ? totals.payable : kind === "RENDICION" ? totals.toReturn :
-    Math.min(totals.payable, totals.toReturn);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,7 +26,7 @@ export function CourierSettlementCard({ row }: { row: CourierSettlement }) {
     const form = event.currentTarget;
     const fields = new FormData(form);
     const payload = {
-      settlement: row.id, kind, amount: Number(fields.get("amount")),
+      settlement: row.id, kind: "PAGO", amount: Number(fields.get("amount")),
       method: fields.get("method") ?? "EFECTIVO", pocket: fields.get("pocket") ?? "GANANCIA",
     };
     const key = JSON.stringify(payload);
@@ -48,27 +46,35 @@ export function CourierSettlementCard({ row }: { row: CourierSettlement }) {
   }
 
   return (
-    <details className="rounded-lg border bg-card p-4">
-      <summary className="cursor-pointer font-semibold">
-        {row.courier_name} · {row.courier_deliveries.length} entregas
-        <span className="block text-sm font-normal text-muted-foreground sm:inline">
-          {" · "}{formatDate(`${row.closing_date}T12:00:00Z`)}
-        </span>
-        <span className="block pt-1 text-sm font-normal text-muted-foreground">
-          {formatCOP(totals.payable)} por pagar · {formatCOP(totals.toReturn)} por rendir
-        </span>
-      </summary>
+    <Dialog>
+      <article className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 sm:gap-5">
+        <div className="min-w-0 flex-1">
+          <p className="break-words font-semibold">{row.courier_name}</p>
+          <p className="text-sm text-muted-foreground">{row.courier_deliveries.length} {row.courier_deliveries.length === 1 ? "entrega" : "entregas"} · {formatDate(`${row.closing_date}T12:00:00Z`)}</p>
+        </div>
+        <div className="text-right">
+          <p className="font-semibold tabular-nums">{formatCOP(totals.payable)}</p>
+          <p className="text-xs text-muted-foreground">{totals.payable > 0 ? "Por pagar" : "Sin saldo"}</p>
+        </div>
+        <DialogTrigger asChild>
+          <Button size="sm" variant="outline" className="w-full sm:w-auto">Ver liquidación</Button>
+        </DialogTrigger>
+      </article>
+      <DialogContent className="sm:max-w-xl" bodyClassName="p-5">
+      <DialogHeader>
+        <DialogTitle>Liquidación de {row.courier_name}</DialogTitle>
+        <DialogDescription>Corte del {formatDate(`${row.closing_date}T12:00:00Z`)}</DialogDescription>
+      </DialogHeader>
       <dl className="my-3 grid grid-cols-2 gap-3 rounded-lg bg-muted/60 p-3 text-sm sm:grid-cols-3">
         <div><dt className="text-muted-foreground">Total ganado</dt><dd className="font-semibold">{formatCOP(totals.earned)}</dd></div>
-        <div><dt className="text-muted-foreground">Domicilios ya cobrados</dt><dd className="font-semibold">{formatCOP(totals.directPaid)}</dd></div>
-        <div><dt className="text-muted-foreground">Efectivo para el negocio</dt><dd className="font-semibold">{formatCOP(totals.received)}</dd></div>
+        <div><dt className="text-muted-foreground">Pagado</dt><dd className="font-semibold">{formatCOP(totals.earned - totals.payable)}</dd></div>
+        <div><dt className="text-muted-foreground">Por pagar</dt><dd className="font-semibold">{formatCOP(totals.payable)}</dd></div>
       </dl>
-      <ul className="mb-4 space-y-1 text-sm">
+      <ul className="mb-4 divide-y text-sm">
         {row.courier_deliveries.map((delivery) => (
-          <li key={delivery.order_id}>
-            Pedido #{delivery.order_number} · {formatDate(delivery.delivered_at)} · Domicilio {formatCOP(Number(delivery.rate))}
-            {" · "}Para el negocio {formatCOP(Number(delivery.cash))}
-            {Number(delivery.fee_paid) > 0 && ` · Ya cobró ${formatCOP(Number(delivery.fee_paid))}`}
+          <li key={delivery.order_id} className="flex flex-wrap justify-between gap-x-3 py-2">
+            <span>Pedido #{delivery.order_number} <span className="text-muted-foreground">· {formatDate(delivery.delivered_at)}</span></span>
+            <span className="font-medium tabular-nums">{formatCOP(Number(delivery.rate))}</span>
           </li>
         ))}
       </ul>
@@ -83,36 +89,27 @@ export function CourierSettlementCard({ row }: { row: CourierSettlement }) {
           ))}
         </ul>
       )}
-      {(totals.payable > 0 || totals.toReturn > 0) && (
+      {totals.payable > 0 && (
         <form onSubmit={submit} className="grid gap-2 border-t pt-3 sm:flex sm:flex-wrap sm:items-end">
-          <label className="grid gap-1 text-sm">Movimiento
-            <select className="h-9 rounded-md border bg-background px-2" value={kind} disabled={saving}
-              onChange={(event) => setKind(event.target.value as keyof typeof movementLabels)}>
-              {Object.entries(movementLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-            </select>
-          </label>
           <label className="grid gap-1 text-sm">Monto
-            <Input name="amount" type="number" min="0.01" step="0.01" max={limit} required disabled={saving || limit <= 0} />
+            <Input name="amount" type="number" min="0.01" step="0.01" max={totals.payable} required disabled={saving} className="sm:w-28" />
           </label>
-          {kind === "PAGO" && (
             <label className="grid gap-1 text-sm">Medio
               <select name="method" className="h-9 rounded-md border bg-background px-2">
                 <option value="EFECTIVO">Efectivo</option>
                 <option value="TRANSFERENCIA">Transferencia</option>
               </select>
             </label>
-          )}
-          {kind !== "RENDICION" && (
             <label className="grid gap-1 text-sm">Base del pago
               <select name="pocket" className="h-9 rounded-md border bg-background px-2">
                 <option value="GANANCIA">Ganancia</option>
                 <option value="COMPRAS">Compras</option>
               </select>
             </label>
-          )}
-          <Button disabled={saving || limit <= 0}>{saving ? "Registrando…" : "Registrar"}</Button>
+          <Button disabled={saving}>{saving ? "Registrando…" : "Registrar pago"}</Button>
         </form>
       )}
-    </details>
+      </DialogContent>
+    </Dialog>
   );
 }

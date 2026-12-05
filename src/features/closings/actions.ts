@@ -39,7 +39,6 @@ export async function closeDay(date: string): Promise<ActionResult> {
   if (error) return { error: error.code === "23505" ? "Ya existe un cierre para esta fecha" : "No se pudo crear el cierre: " + error.message };
 
   revalidatePath("/admin/cierres");
-  revalidatePath("/admin/domiciliarios");
   revalidatePath("/admin");
   return { success: true, closing_date: date };
 }

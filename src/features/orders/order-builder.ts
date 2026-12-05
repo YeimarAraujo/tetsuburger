@@ -156,6 +156,7 @@ const ORDER_SAVE_ERROR = "No se pudo registrar el pedido. Intenta de nuevo.";
 /** Inserta el pedido + líneas + adicionales con snapshots históricos */
 export async function persistOrder(params: {
   checkoutAttempt?: string;
+  deliveryQuote?: { id: string; sessionHash: string; addressHash: string };
   origin: "WEB" | "MANUAL";
   status: "PENDIENTE" | "CONFIRMADO";
   lines: PreparedLine[];
@@ -194,7 +195,7 @@ export async function persistOrder(params: {
 }> {
   const supabase = createAdminClient();
 
-  const { data, error } = await supabase.rpc("save_order", {
+  const args = {
     p_header: {
       origin: params.origin,
       status: params.status,
@@ -235,7 +236,13 @@ export async function persistOrder(params: {
     p_lines: params.lines,
     p_gift: params.gift ?? null,
     p_attempt: params.checkoutAttempt ?? null,
-  });
+  };
+  const quote = params.deliveryQuote;
+  const { data, error } = quote
+    ? await supabase.rpc("save_quoted_order", {
+        ...args, p_quote: quote.id, p_session_hash: quote.sessionHash, p_address_hash: quote.addressHash,
+      })
+    : await supabase.rpc("save_order", args);
   if (error || !data) {
     console.error("save_order failed", error?.code);
     return { error: error?.code === "P0001" ? error.message : ORDER_SAVE_ERROR };

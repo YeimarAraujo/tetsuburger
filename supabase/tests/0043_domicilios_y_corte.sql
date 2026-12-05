@@ -35,7 +35,13 @@ begin
   assert (select sales_total=0 from daily_closings where closing_date=first_day);
   select * into strict result from daily_closings where closing_date=first_day+1;
   assert result.sales_total=60000 and result.orders_count=2;
-  assert result.expenses_total=7000 and result.estimated_profit=53000;
+  assert result.expenses_total=0 and result.estimated_profit=60000;
+  assert not exists (select 1 from courier_settlements where courier_id=driver);
+  perform prepare_courier_settlements(first_day);
+  assert not exists (select 1 from courier_settlements where courier_id=driver);
+  perform prepare_courier_settlements(first_day+1);
+  perform prepare_courier_settlements(first_day+1);
+  assert (select count(*)=2 from courier_deliveries d join courier_settlements s on s.id=d.settlement_id where s.courier_id=driver);
   assert (select sum(rate-fee_paid)=7000 from courier_deliveries d join courier_settlements s on s.id=d.settlement_id where s.courier_id=driver);
 end;
 $$;

@@ -1,0 +1,8 @@
+{
+  "APP_ENV": "local",
+  "SUPABASE_URL": "http://10.0.2.2:54321",
+  "SUPABASE_PUBLISHABLE_KEY": "",
+  "TETSU_API_BASE_URL": "http://10.0.2.2:3000",
+  "DELIVERY_EMBEDDED_MAPS": false,
+  "DELIVERY_GPS_ENABLED": false
+}

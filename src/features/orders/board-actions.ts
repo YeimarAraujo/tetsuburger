@@ -94,7 +94,7 @@ export async function updateOrderStatus(
   orderId: string,
   toStatus: OrderStatusValue,
   cancellationReason?: string,
-  courierDelivery?: { courierId: string; cash: number; feePaid: number; expectedFee: number }
+  courierDelivery?: { courierId: string; expectedFee: number }
 ): Promise<ActionResult> {
   const check = await checkStaff();
   if (!check.ok) return { error: check.error };
@@ -106,8 +106,6 @@ export async function updateOrderStatus(
       reason: z.string().trim().max(200).default(""),
       courierDelivery: z.object({
         courierId: z.string().uuid(),
-        cash: z.number().nonnegative().max(9999999999.99).multipleOf(0.01),
-        feePaid: z.number().nonnegative().max(9999999999.99).multipleOf(0.01),
         expectedFee: z.number().nonnegative().max(9999999999.99).multipleOf(0.01),
       }).optional(),
     })
@@ -148,8 +146,8 @@ export async function updateOrderStatus(
     ? await supabase.rpc("record_courier_delivery", {
       p_order: parsed.data.orderId,
       p_courier: parsed.data.courierDelivery.courierId,
-      p_cash: parsed.data.courierDelivery.cash,
-      p_fee_paid: parsed.data.courierDelivery.feePaid,
+      p_cash: 0,
+      p_fee_paid: 0,
       p_expected_fee: parsed.data.courierDelivery.expectedFee,
       p_actor: check.userId ?? null,
     })

@@ -4,6 +4,7 @@ import { Header } from "@/components/public/header";
 import { SiteFooter } from "@/components/public/site-footer";
 import { CheckoutForm } from "@/components/public/checkout-form";
 import { parsePublicPromotions } from "@/lib/promotions";
+import { isDynamicPricingEnabled } from "@/features/delivery/quote-service";
 
 export const metadata: Metadata = {
   title: "Finalizar pedido",
@@ -36,6 +37,7 @@ export default async function CheckoutPage() {
         <CheckoutForm
           deliveryFee={deliveryFee}
           deliveryFeeAconvenir={deliveryFeeAconvenir}
+          dynamicPricing={isDynamicPricingEnabled(settings)}
           promos={promos}
         />
       </main>

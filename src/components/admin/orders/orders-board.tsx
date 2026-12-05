@@ -46,7 +46,7 @@ import {
 import { formatCOP, formatOrderNumber } from "@/lib/format";
 import { addonCharged, addonLabel } from "@/lib/addons";
 import { lineUnitValue, maxRemovableUnits } from "@/lib/order-edit";
-import { paymentLabel, splitOrderPayment } from "@/lib/payments";
+import { paymentLabel } from "@/lib/payments";
 import { cn } from "@/lib/utils";
 import type { OrderItemAddon, OrderStatus, PaymentMethod } from "@/types/db";
 import type { ManualProduct } from "@/components/admin/orders/manual-order-form";
@@ -84,6 +84,9 @@ export interface BoardOrder {
   delivery_fee_retained: boolean;
   courier_id?: string | null;
   courier_external?: boolean;
+  delivery_external_provider?: string | null;
+  delivery_external_cost?: number | null;
+  delivery_offer_open?: boolean;
   courier_rate?: number | null;
   /** Domicilio gratis por promoción. */
   free_delivery?: boolean;
@@ -141,15 +144,10 @@ function elapsedMinutes(createdAt: string, nowMs: number): number {
   return Math.max(0, Math.floor((nowMs - new Date(createdAt).getTime()) / 60000));
 }
 
-function courierCashLimit(order: BoardOrder) {
+function courierCashCollected(order: BoardOrder) {
   if (order.payment_method === "TRANSFERENCIA") return 0;
   if (order.payment_method === "MIXTO") return Number(order.cash_amount ?? 0);
   return Number(order.total);
-}
-
-function courierFeeCashLimit(order: BoardOrder) {
-  return Math.round(Math.max(0, Math.min(Number(order.delivery_fee),
-    courierCashLimit(order) - splitOrderPayment(order).efectivo)) * 100) / 100;
 }
 
 async function fetchOrderDetail(
@@ -172,6 +170,7 @@ export function OrdersBoard({
   initialMuted = false,
   couriers,
   couriersAvailable,
+  dispatchEnabled,
 }: {
   initialOrders: BoardOrder[];
   deliveryFeeBusiness?: number;
@@ -179,6 +178,7 @@ export function OrdersBoard({
   initialMuted?: boolean;
   couriers: CourierOption[];
   couriersAvailable: boolean;
+  dispatchEnabled?: boolean;
 }) {
   const [orders, setOrders] = useState<BoardOrder[]>(initialOrders);
   const [muted, setMuted] = useState(initialMuted);
@@ -191,8 +191,6 @@ export function OrdersBoard({
   );
   const [cancelTarget, setCancelTarget] = useState<BoardOrder | null>(null);
   const [deliveryTarget, setDeliveryTarget] = useState<BoardOrder | null>(null);
-  const [deliveryCash, setDeliveryCash] = useState("");
-  const [deliveryFeePaid, setDeliveryFeePaid] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [chargeTarget, setChargeTarget] = useState<BoardOrder | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<BoardOrder | null>(null);
@@ -335,16 +333,14 @@ export function OrdersBoard({
     }
   }
 
-  function handleAdvance(order: BoardOrder, next: OrderStatus, collection?: { cash: number; feePaid: number }) {
-    if (next === "ENTREGADO" && order.courier_id && !collection) {
+  function handleAdvance(order: BoardOrder, next: OrderStatus, deliveryConfirmed = false) {
+    if (next === "ENTREGADO" && order.courier_id && !deliveryConfirmed) {
       setDeliveryTarget(order);
-      setDeliveryCash(String(courierCashLimit(order)));
-      setDeliveryFeePaid("0");
       return;
     }
     return withPending(order.id, async () => {
-      const delivery = collection && order.courier_id ? {
-        ...collection, courierId: order.courier_id, expectedFee: Number(order.courier_rate),
+      const delivery = deliveryConfirmed && order.courier_id ? {
+        courierId: order.courier_id, expectedFee: Number(order.courier_rate),
       } : undefined;
       const result = await updateOrderStatus(order.id, next, undefined, delivery);
       if (result.error) {
@@ -355,7 +351,7 @@ export function OrdersBoard({
         `Pedido ${formatOrderNumber(order.order_number)} → ${ORDER_STATUS_META[next].label}`,
         undoToastOptions(order)
       );
-      if (collection) setDeliveryTarget(null);
+      if (deliveryConfirmed) setDeliveryTarget(null);
       // Re-consulta el pedido tras el cambio para no pisar valores (ej. delivery_fee_retained)
       // desde un cierre desactualizado de la tarjeta.
       const supabase = createClient();
@@ -632,6 +628,7 @@ export function OrdersBoard({
                     pending={pendingIds.has(order.id)}
                     deliveryFeeBusiness={deliveryFeeBusiness}
                     couriers={couriersAvailable ? couriers : undefined}
+                    dispatchEnabled={dispatchEnabled}
                     onCourierSaved={async () => {
                       const detail = await fetchOrderDetail(createClient(), order.id);
                       if (detail) upsertOrder(detail);
@@ -660,49 +657,23 @@ export function OrdersBoard({
           <DialogHeader>
             <DialogTitle>Confirmar entrega</DialogTitle>
             <DialogDescription>
-              Confirma cuánto efectivo debe entregar al negocio y cuánto del domicilio se quedó el repartidor.
+              {deliveryTarget && courierCashCollected(deliveryTarget) > 0
+                ? "Confirma la entrega cuando la caja haya recibido todo el efectivo del pedido."
+                : "Confirma la entrega para sumar la tarifa a la liquidación del domiciliario."}
             </DialogDescription>
           </DialogHeader>
           {deliveryTarget && (
             <form className="space-y-4" onSubmit={(event) => {
               event.preventDefault();
-              void handleAdvance(deliveryTarget, "ENTREGADO", {
-                cash: Number(deliveryCash), feePaid: Number(deliveryFeePaid),
-              });
+              void handleAdvance(deliveryTarget, "ENTREGADO", true);
             }}>
               <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted p-3 text-sm">
-                <div><p className="text-muted-foreground">Ganado por la entrega</p>
+                <div><p className="text-muted-foreground">A pagar por el domicilio</p>
                   <p className="text-lg font-semibold tabular-nums">{formatCOP(Number(deliveryTarget.courier_rate))}</p></div>
-                <div><p className="text-muted-foreground">Pendiente al domiciliario</p>
-                  <p className="text-lg font-semibold tabular-nums">{formatCOP(Number(deliveryTarget.courier_rate) - Number(deliveryFeePaid))}</p></div>
-              </div>
-              {courierFeeCashLimit(deliveryTarget) > 0 && (
-                <div className="space-y-2">
-                  <Label htmlFor="courier-fee-paid">Domicilio que ya se quedó</Label>
-                  <div className="flex gap-2">
-                    <Input id="courier-fee-paid" type="number" min="0" step="0.01" required
-                      max={courierFeeCashLimit(deliveryTarget)} value={deliveryFeePaid}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setDeliveryFeePaid(value);
-                        const remainder = Math.round((courierCashLimit(deliveryTarget) - Number(value)) * 100) / 100;
-                        if (Number(deliveryCash) > remainder) setDeliveryCash(String(Math.max(remainder, 0)));
-                      }} />
-                    <Button type="button" variant="outline" onClick={() => {
-                      const fee = courierFeeCashLimit(deliveryTarget);
-                      setDeliveryFeePaid(String(fee));
-                      setDeliveryCash(String(Math.min(Number(deliveryCash),
-                        Math.round((courierCashLimit(deliveryTarget) - fee) * 100) / 100)));
-                    }}>Usar máximo</Button>
-                  </div>
-                </div>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="courier-delivery-cash">Efectivo que debe entregar al negocio</Label>
-                <Input id="courier-delivery-cash" type="number" min="0" step="0.01"
-                  max={Math.round((courierCashLimit(deliveryTarget) - Number(deliveryFeePaid)) * 100) / 100}
-                  required value={deliveryCash} onChange={(event) => setDeliveryCash(event.target.value)} />
-                <p className="text-xs text-muted-foreground">Escribe $0 si el dinero del negocio ya está en caja o entró por transferencia.</p>
+                {courierCashCollected(deliveryTarget) > 0 && (
+                  <div><p className="text-muted-foreground">Efectivo recibido en caja</p>
+                    <p className="text-lg font-semibold tabular-nums">{formatCOP(courierCashCollected(deliveryTarget))}</p></div>
+                )}
               </div>
               <DialogFooter>
                 <Button disabled={pendingIds.has(deliveryTarget.id)}>Confirmar entrega</Button>
@@ -1006,6 +977,7 @@ function OrderCard({
   deliveryFeeBusiness,
   couriers,
   onCourierSaved,
+  dispatchEnabled,
   onAdvance,
   onToggleRetained,
   onEditCharge,
@@ -1021,6 +993,7 @@ function OrderCard({
   deliveryFeeBusiness: number;
   couriers?: CourierOption[];
   onCourierSaved: () => Promise<void>;
+  dispatchEnabled?: boolean;
   onAdvance: (order: BoardOrder, next: OrderStatus) => void;
   onToggleRetained: (order: BoardOrder) => void;
   onEditCharge: (order: BoardOrder) => void;
@@ -1222,8 +1195,12 @@ function OrderCard({
       ) : null}
 
       {isDelivery && couriers && (
-        <CourierAssignment key={`${order.courier_id ?? order.courier_external}-${order.courier_rate}`}
+        <CourierAssignment key={`${order.courier_id ?? order.courier_external}-${order.courier_rate}-${order.delivery_external_provider}-${order.delivery_external_cost}`}
           orderId={order.id} courierId={order.courier_id} external={order.courier_external}
+          providerName={order.delivery_external_provider} externalCost={order.delivery_external_cost}
+          customerFee={Number(order.delivery_fee)}
+          offered={order.delivery_offer_open}
+          canOffer={dispatchEnabled && order.status === "LISTO" && !order.courier_id && !order.courier_external}
           fee={Number(order.courier_rate ?? order.delivery_subsidy ?? order.delivery_fee)} couriers={couriers} disabled={pending} onSaved={onCourierSaved} />
       )}
 
