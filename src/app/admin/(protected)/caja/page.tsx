@@ -14,7 +14,7 @@ export default async function CajaPage() {
 
   const { data } = await supabase
     .from("caja_movements")
-    .select("id, movement_date, tipo, metodo, bolsillo, amount, description, fuente, created_at")
+    .select("id, movement_date, tipo, metodo, bolsillo, amount, description, fuente, created_at, ref_type")
     .order("movement_date", { ascending: false })
     .order("created_at", { ascending: false });
 
@@ -27,6 +27,7 @@ export default async function CajaPage() {
     amount: number | string;
     description: string;
     fuente: string;
+    ref_type: string | null;
     created_at: string;
   }[]).map((r) => ({
     id: r.id,
@@ -37,6 +38,7 @@ export default async function CajaPage() {
     amount: Number(r.amount),
     description: r.description,
     fuente: r.fuente,
+    ref_type: r.ref_type,
     created_at: r.created_at,
   }));
 

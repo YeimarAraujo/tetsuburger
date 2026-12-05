@@ -118,32 +118,33 @@ export function Header() {
             <Logo className="h-10 w-auto" />
           </Link>
 
-          <SheetTrigger asChild>
-            <Button
-              variant="outline"
-              size="lg"
-              className="relative h-10 gap-2 px-3"
-              aria-label={
-                count > 0
-                  ? `Abrir carrito, ${count} ${count === 1 ? "producto" : "productos"}`
-                  : "Abrir carrito"
-              }
-            >
-              <ShoppingCart className="size-5" />
-              <span className="hidden sm:inline">Carrito</span>
-              {count > 0 ? (
-                <>
-                  <span className="flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
-                    {count}
-                  </span>
-                </>
-              ) : null}
-            </Button>
-          </SheetTrigger>
+          <div className="flex items-center gap-2">
+            <WhatsappFab />
+            <SheetTrigger asChild>
+              <Button
+                variant="outline"
+                size="lg"
+                className="relative h-10 gap-2 px-3"
+                aria-label={
+                  count > 0
+                    ? `Abrir carrito, ${count} ${count === 1 ? "producto" : "productos"}`
+                    : "Abrir carrito"
+                }
+              >
+                <ShoppingCart className="size-5" />
+                <span className="hidden sm:inline">Carrito</span>
+                {count > 0 ? (
+                  <>
+                    <span className="flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
+                      {count}
+                    </span>
+                  </>
+                ) : null}
+              </Button>
+            </SheetTrigger>
+          </div>
         </div>
       </header>
-
-      <WhatsappFab />
 
       <SheetContent side="right" className="flex w-full flex-col gap-0 sm:max-w-md">
         <SheetHeader>

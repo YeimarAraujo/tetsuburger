@@ -71,6 +71,7 @@ export default async function OrdersPage({
   ]);
 
   const deliveryFeeBusiness = Number(settings.data?.value ?? 0);
+  const couriers = await supabase.from("couriers").select("id, name, active").order("name");
 
   const profileRes = me.data?.user
     ? await supabase
@@ -139,6 +140,8 @@ export default async function OrdersPage({
         initialTab={requestedDate ? "history" : "live"}
         initialOrders={(orders.data ?? []) as unknown as BoardOrder[]}
         deliveryFeeBusiness={deliveryFeeBusiness}
+        couriers={couriers.data ?? []}
+        couriersAvailable={!couriers.error}
         products={products}
         initialMuted={initialMuted}
         historyOrders={(historyRes.data ?? []) as DayOrder[]}

@@ -13,7 +13,6 @@ import {
   Truck,
   MapPin,
   Info,
-  ShoppingBag,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -23,13 +22,12 @@ import {
 } from "@/lib/checkout-validation";
 import { toast } from "sonner";
 import { track } from "@vercel/analytics";
-import { cartSubtotal, itemUnitPrice, useCart } from "@/store/cart";
+import { cartSubtotal, useCart } from "@/store/cart";
 import { placeOrder } from "@/features/orders/actions";
-import { addonLabel } from "@/lib/addons";
 import { formatCOP } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -51,6 +49,7 @@ export function CheckoutForm({
 }) {
   const router = useRouter();
   const items = useCart((s) => s.items);
+  const attemptRef = useRef<{ signature: string; id: string } | null>(null);
   const clear = useCart((s) => s.clear);
   // El evento se registra una vez con el carrito con el que se llegó.
   const [initialCart] = useState(() => ({
@@ -139,7 +138,32 @@ export function CheckoutForm({
       })),
     }));
 
-    const result = await placeOrder(customer, payloadItems);
+    let result: Awaited<ReturnType<typeof placeOrder>>;
+    try {
+      // La firma identifica el mismo formulario tras una recarga sin guardar datos personales.
+      const input = JSON.stringify([{ ...customer, turnstile_token: "" }, payloadItems]);
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+      const signature = Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, "0")).join("");
+      let attempt = attemptRef.current;
+      if (attempt?.signature !== signature) {
+        let id: string | null = null;
+        try { id = sessionStorage.getItem(`checkout:${signature}`); } catch { /* El intento sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
+        attempt = { signature, id: id || crypto.randomUUID() };
+        attemptRef.current = attempt;
+        try { sessionStorage.setItem(`checkout:${signature}`, attempt.id); } catch { /* El intento sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
+      }
+      result = await placeOrder({ ...customer, checkout_attempt: attempt.id }, payloadItems);
+      if (result.confirmationToken) {
+        try { sessionStorage.removeItem(`checkout:${signature}`); } catch { /* El intento sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
+        attemptRef.current = null;
+      }
+    } catch {
+      setSubmitting(false);
+      setTurnstileToken(null);
+      setTurnstileResetKey((key) => key + 1);
+      toast.error("No pudimos confirmar la respuesta. Reintenta con los mismos datos para recuperar tu pedido.");
+      return;
+    }
 
     if (result.error && !result.orderNumber) {
       setSubmitting(false);
@@ -380,7 +404,7 @@ export function CheckoutForm({
               <span>Domicilio</span>
               <span className="font-semibold text-emerald-600">¡Gratis!</span>
             </div>
-          ) : deliveryFeeAconvenir ? (
+          ) : isDelivery && deliveryFeeAconvenir ? (
             <div className="flex justify-between text-sm text-muted-foreground">
               <span>Domicilio</span>
               <span className="font-medium">Valor a convenir</span>
@@ -392,7 +416,7 @@ export function CheckoutForm({
             </div>
           ) : null}
           <div className="flex justify-between text-base font-bold">
-            <span>Total</span>
+            <span>{isDelivery && deliveryFeeAconvenir && !freeDelivery ? "Total sin domicilio" : "Total"}</span>
             <span className="text-primary">{formatCOP(total)}</span>
           </div>
           <div

@@ -5,6 +5,7 @@ import { DayHistory } from "@/components/admin/orders/day-history";
 import type { DayOrder } from "@/components/admin/order-day";
 import type { ManualProduct } from "@/components/admin/orders/manual-order-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { CourierOption } from "@/features/couriers/types";
 
 export function OrdersTabs({
   initialTab,
@@ -15,6 +16,8 @@ export function OrdersTabs({
   historyOrders,
   selectedDate,
   today,
+  couriers,
+  couriersAvailable,
 }: {
   initialTab: "live" | "history";
   initialOrders: BoardOrder[];
@@ -24,6 +27,8 @@ export function OrdersTabs({
   historyOrders: DayOrder[];
   selectedDate: string;
   today: string;
+  couriers: CourierOption[];
+  couriersAvailable: boolean;
 }) {
   return (
     <Tabs defaultValue={initialTab} className="w-full gap-4">
@@ -44,6 +49,8 @@ export function OrdersTabs({
           deliveryFeeBusiness={deliveryFeeBusiness}
           products={products}
           initialMuted={initialMuted}
+          couriers={couriers}
+          couriersAvailable={couriersAvailable}
         />
       </TabsContent>
 

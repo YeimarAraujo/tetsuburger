@@ -136,11 +136,15 @@ export async function deleteCajaMovement(id: string): Promise<ActionResult> {
   const supabase = await createClient();
   const { data: existing } = await supabase
     .from("caja_movements")
-    .select("tipo, ref_id")
+    .select("tipo, ref_id, ref_type")
     .eq("id", id)
     .maybeSingle();
 
   if (!existing) return {};
+
+  if (existing.ref_type?.startsWith("courier_")) {
+    return { error: "Este movimiento pertenece a una liquidación de domiciliarios" };
+  }
 
   if (!["INGRESO_EXTRA", "RETIRO", "AJUSTE", "TRASLADO"].includes(existing.tipo)) {
     return { error: "Este movimiento lo genera el sistema y no se puede eliminar" };

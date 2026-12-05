@@ -1,0 +1,2 @@
+CA-WEB-01 APROBADO. El visitante llega al formulario de acceso.
+CA-WEB-02 APROBADO. El visitante abre el formulario de registro.

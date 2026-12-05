@@ -43,6 +43,7 @@ import {
 } from "@/components/admin/caja-socios-card";
 
 export interface CajaRow {
+  ref_type?: string | null;
   id: string;
   movement_date: string;
   tipo: CajaTipo;
@@ -719,7 +720,7 @@ export function CajaManager({
                           {r.amount >= 0 ? "+" : "−"}{formatCOP(Math.abs(Number(r.amount)))}
                         </td>
                         <td className="py-2 text-right">
-                          {MANUAL_TIPOS.includes(r.tipo) ? (
+                          {MANUAL_TIPOS.includes(r.tipo) && !r.ref_type?.startsWith("courier_") ? (
                             <Button
                               variant="ghost"
                               size="sm"

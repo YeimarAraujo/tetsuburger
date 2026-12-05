@@ -155,12 +155,15 @@ const ORDER_SAVE_ERROR = "No se pudo registrar el pedido. Intenta de nuevo.";
 
 /** Inserta el pedido + líneas + adicionales con snapshots históricos */
 export async function persistOrder(params: {
+  checkoutAttempt?: string;
   origin: "WEB" | "MANUAL";
   status: "PENDIENTE" | "CONFIRMADO";
   lines: PreparedLine[];
   subtotal: number;
   deliveryFee: number;
   deliveryFeeRetained: boolean;
+  deliveryFeePending?: boolean;
+  deliverySubsidy?: number;
   finalAdjustment?: number;
   total: number;
   customerName: string;
@@ -168,6 +171,7 @@ export async function persistOrder(params: {
   customerAddress: string;
   notes: string;
   deliveryType: "DOMICILIO" | "RECOGIDA" | "LOCAL";
+  courier?: string;
   paymentMethod: PaymentMethod;
   /** Solo para MIXTO: desglose que suma el total (lo deriva el servidor). */
   cashAmount?: number | null;
@@ -190,15 +194,18 @@ export async function persistOrder(params: {
 }> {
   const supabase = createAdminClient();
 
-  const { data: order, error } = await supabase
-    .from("orders")
-    .insert({
+  const { data, error } = await supabase.rpc("save_order", {
+    p_header: {
       origin: params.origin,
       status: params.status,
       customer_name: params.customerName,
       customer_phone: params.customerPhone,
       customer_address: params.customerAddress,
       delivery_type: params.deliveryType,
+      ...(params.courier ? {
+        courier_id: params.courier === "external" ? null : params.courier,
+        courier_external: params.courier === "external",
+      } : {}),
       payment_method: params.paymentMethod,
       // Solo se envían en MIXTO: así los pedidos normales no dependen de las
       // columnas nuevas (migración 0036).
@@ -206,6 +213,8 @@ export async function persistOrder(params: {
         ? { cash_amount: params.cashAmount ?? null, transfer_amount: params.transferAmount ?? null }
         : {}),
       delivery_fee: params.deliveryFee,
+      ...(params.deliveryFeePending ? { delivery_fee_pending: true } : {}),
+      ...(params.deliverySubsidy !== undefined ? { delivery_subsidy: params.deliverySubsidy } : {}),
       // Solo se envía cuando aplica, así los pedidos normales no dependen de la
       // columna nueva (migración 0037).
       ...(params.freeDelivery ? { free_delivery: true } : {}),
@@ -222,78 +231,14 @@ export async function persistOrder(params: {
             policy_version: params.policyVersion ?? null,
           }
         : {}),
-    })
-    .select("id, order_number, confirmation_token")
-    .single();
-
-  if (error || !order) {
-    console.error("persistOrder: insert order failed", error);
-    return { error: ORDER_SAVE_ERROR };
+    },
+    p_lines: params.lines,
+    p_gift: params.gift ?? null,
+    p_attempt: params.checkoutAttempt ?? null,
+  });
+  if (error || !data) {
+    console.error("save_order failed", error?.code);
+    return { error: error?.code === "P0001" ? error.message : ORDER_SAVE_ERROR };
   }
-
-  for (const line of params.lines ?? []) {
-    const { data: insertedItem, error: itemError } = await supabase
-      .from("order_items")
-      .insert({
-        order_id: order.id,
-        product_id: line.productId,
-        product_name: line.productName,
-        unit_price: line.unitPrice,
-        quantity: line.quantity,
-      })
-      .select("id")
-      .single();
-
-    if (itemError || !insertedItem) {
-      console.error("persistOrder: insert order_item failed", itemError);
-      await supabase.from("orders").delete().eq("id", order.id);
-      return { error: ORDER_SAVE_ERROR };
-    }
-
-    if (line.addons.length > 0) {
-      const { error: addonsError } = await supabase.from("order_item_addons").insert(
-        line.addons.map((a) => ({
-          order_item_id: insertedItem.id,
-          addon_id: a.id,
-          addon_name: a.name,
-          addon_price: a.price,
-          quantity: a.quantity ?? 1,
-          target: a.target ?? null,
-          components_qty: a.target === "EACH" ? (a.components ?? 1) : null,
-        }))
-      );
-
-      if (addonsError) {
-        console.error("persistOrder: insert order_item_addons failed", addonsError);
-        await supabase.from("orders").delete().eq("id", order.id);
-        return { error: ORDER_SAVE_ERROR };
-      }
-    }
-  }
-
-  // El regalo es un extra: si no se puede guardar, el pedido sigue válido.
-  const giftsSaved: string[] = [];
-  if (params.gift) {
-    const { error: giftError } = await supabase.from("order_items").insert({
-      order_id: order.id,
-      product_id: params.gift.productId,
-      product_name: params.gift.productName,
-      unit_price: 0,
-      quantity: 1,
-      is_gift: true,
-    });
-
-    if (giftError) {
-      console.error("persistOrder: insert gift failed", giftError);
-    } else {
-      giftsSaved.push(params.gift.productName);
-    }
-  }
-
-  return {
-    orderId: order.id,
-    orderNumber: order.order_number,
-    confirmationToken: order.confirmation_token,
-    giftsSaved,
-  };
+  return data;
 }
