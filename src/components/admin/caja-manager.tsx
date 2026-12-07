@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, CircleDollarSign, Coins, CreditCard, Landmark, Loader2, PiggyBank, Plus, Scale, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { createCajaMovement, createCajaTransfer, deleteCajaMovement } from "@/features/caja/actions";
-import { formatCOP, formatDate } from "@/lib/format";
+import { formatPaymentCOP, formatDate } from "@/lib/format";
 import { bogotaToday } from "@/lib/bogota";
 import {
   BOLSILLOS,
@@ -136,7 +136,7 @@ function BaseCard({
               <Wallet className="size-3.5" /> Efectivo
             </p>
             <p className={cn("text-lg font-bold", saldo.efectivo >= 0 ? "text-emerald-600" : "text-red-600")}>
-              {formatCOP(saldo.efectivo)}
+              {formatPaymentCOP(saldo.efectivo)}
             </p>
           </div>
           <div className="rounded-lg border p-3">
@@ -144,7 +144,7 @@ function BaseCard({
               <CreditCard className="size-3.5" /> Transferencia
             </p>
             <p className={cn("text-lg font-bold", saldo.transferencia >= 0 ? "text-blue-600" : "text-red-600")}>
-              {formatCOP(saldo.transferencia)}
+              {formatPaymentCOP(saldo.transferencia)}
             </p>
           </div>
           <div className="rounded-lg bg-primary/5 p-3">
@@ -152,7 +152,7 @@ function BaseCard({
               <Scale className="size-3.5" /> Total
             </p>
             <p className={cn("text-lg font-bold", saldo.total >= 0 ? "text-foreground" : "text-red-600")}>
-              {formatCOP(saldo.total)}
+              {formatPaymentCOP(saldo.total)}
             </p>
           </div>
         </div>
@@ -210,6 +210,7 @@ export function CajaManager({
     }),
     [rows]
   );
+  const disponible = trMetodo === "EFECTIVO" ? saldos[trDesde].efectivo : saldos[trDesde].transferencia;
   const saldoTotal = saldos.COMPRAS.total + saldos.GANANCIA.total;
 
   const filtered = useMemo(
@@ -225,8 +226,8 @@ export function CajaManager({
   const pager = usePagination(filtered);
   // Los traslados entre bases no son ingresos ni egresos reales: se excluyen.
   const reales = filtered.filter((r) => r.tipo !== "TRASLADO");
-  const ingresos = reales.filter((r) => r.amount > 0).reduce((s, r) => s + Number(r.amount), 0);
-  const egresos = reales.filter((r) => r.amount < 0).reduce((s, r) => s + Number(r.amount), 0);
+  const ingresos = reales.filter((r) => r.amount > 0).reduce((s, r) => s + Math.round(Number(r.amount) * 100), 0) / 100;
+  const egresos = reales.filter((r) => r.amount < 0).reduce((s, r) => s + Math.round(Number(r.amount) * 100), 0) / 100;
 
   const dayRows = useMemo(
     () => rows.filter((r) => r.movement_date === arqueoDate),
@@ -235,8 +236,8 @@ export function CajaManager({
   // El arqueo compara contra la plata física del cajón: solo efectivo.
   const esperado = dayRows
     .filter((r) => r.metodo === "EFECTIVO")
-    .reduce((s, r) => s + Number(r.amount), 0);
-  const diff = (Number(contado) || 0) - esperado;
+    .reduce((s, r) => s + Math.round(Number(r.amount) * 100), 0) / 100;
+  const diff = (Math.round((Number(contado) || 0) * 100) - Math.round(esperado * 100)) / 100;
 
   // Saldo acumulado hasta la fecha de corte (día puntual).
   const corteData = useMemo(() => {
@@ -398,7 +399,7 @@ export function CajaManager({
         <KpiCard
           icon={Scale}
           label="Saldo total"
-          value={formatCOP(saldoTotal)}
+          value={formatPaymentCOP(saldoTotal)}
           valueClassName={saldoTotal >= 0 ? "text-emerald-600" : "text-red-600"}
           caption="Base de Compras + Base de Ganancia"
           help={{
@@ -411,7 +412,7 @@ export function CajaManager({
           tileClassName="bg-emerald-500/10"
           iconClassName="text-emerald-600"
           label="Ingresos del período"
-          value={formatCOP(ingresos)}
+          value={formatPaymentCOP(ingresos)}
           valueClassName="text-emerald-600"
           caption={`${reales.length} movimientos`}
           help={{
@@ -424,7 +425,7 @@ export function CajaManager({
           tileClassName="bg-red-500/10"
           iconClassName="text-red-600"
           label="Egresos del período"
-          value={formatCOP(-egresos)}
+          value={formatPaymentCOP(-egresos)}
           valueClassName="text-red-600"
           caption="Compras, gastos y retiros"
           help={{
@@ -437,7 +438,7 @@ export function CajaManager({
           tileClassName="bg-blue-500/10"
           iconClassName="text-blue-600"
           label="Neto del período"
-          value={formatCOP(ingresos + egresos)}
+          value={formatPaymentCOP(ingresos + egresos)}
           valueClassName={ingresos + egresos >= 0 ? "text-blue-600" : "text-red-600"}
           caption={`${from} → ${to}`}
           help={{
@@ -473,7 +474,7 @@ export function CajaManager({
           <div className="rounded-lg bg-muted px-4 py-2">
             <p className="text-xs text-muted-foreground">Efectivo esperado</p>
             <p className={cn("text-lg font-bold", esperado >= 0 ? "text-emerald-600" : "text-red-600")}>
-              {formatCOP(esperado)}
+              {formatPaymentCOP(esperado)}
             </p>
           </div>
           <div className="space-y-1.5">
@@ -481,7 +482,7 @@ export function CajaManager({
             <Input
               type="number"
               min={0}
-              step="any"
+              step="0.01"
               inputMode="decimal"
               value={contado}
               onChange={(e) => setContado(e.target.value)}
@@ -493,7 +494,7 @@ export function CajaManager({
             <div className="rounded-lg bg-muted px-4 py-2">
               <p className="text-xs text-muted-foreground">Diferencia</p>
               <p className={cn("text-lg font-bold", diff === 0 ? "text-emerald-600" : diff > 0 ? "text-emerald-600" : "text-red-600")}>
-                {diff === 0 ? "Cuadra" : `${formatCOP(Math.abs(diff))} ${diff > 0 ? "sobran" : "faltan"}`}
+                {diff === 0 ? "Cuadra" : `${formatPaymentCOP(Math.abs(diff))} ${diff > 0 ? "sobran" : "faltan"}`}
               </p>
             </div>
           ) : null}
@@ -554,15 +555,15 @@ export function CajaManager({
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-lg border p-3">
                   <p className="text-xs text-muted-foreground">Efectivo</p>
-                  <p className="text-lg font-bold text-emerald-600">{formatCOP(corteData.saldos[b].efectivo)}</p>
+                  <p className="text-lg font-bold text-emerald-600">{formatPaymentCOP(corteData.saldos[b].efectivo)}</p>
                 </div>
                 <div className="rounded-lg border p-3">
                   <p className="text-xs text-muted-foreground">Transferencia</p>
-                  <p className="text-lg font-bold text-blue-600">{formatCOP(corteData.saldos[b].transferencia)}</p>
+                  <p className="text-lg font-bold text-blue-600">{formatPaymentCOP(corteData.saldos[b].transferencia)}</p>
                 </div>
                 <div className="rounded-lg border p-3">
                   <p className="text-xs text-muted-foreground">Total</p>
-                  <p className="text-lg font-bold">{formatCOP(corteData.saldos[b].total)}</p>
+                  <p className="text-lg font-bold">{formatPaymentCOP(corteData.saldos[b].total)}</p>
                 </div>
               </div>
             </div>
@@ -570,7 +571,7 @@ export function CajaManager({
           <div className="rounded-lg bg-primary/5 px-4 py-3">
             <p className="text-xs text-muted-foreground">Saldo total (ambas bases)</p>
             <p className={`text-xl font-bold ${corteData.total >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-              {formatCOP(corteData.total)}
+              {formatPaymentCOP(corteData.total)}
             </p>
           </div>
         </CardContent>
@@ -608,22 +609,22 @@ export function CajaManager({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">Ganancia · saldo fin de semana</p>
-              <p className="text-lg font-bold">{formatCOP(weekData.gananciaFin.total)}</p>
+              <p className="text-lg font-bold">{formatPaymentCOP(weekData.gananciaFin.total)}</p>
             </div>
             <div className="rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">Ganancia · saldo fin semana anterior</p>
-              <p className="text-lg font-bold text-muted-foreground">{formatCOP(weekData.gananciaPrev.total)}</p>
+              <p className="text-lg font-bold text-muted-foreground">{formatPaymentCOP(weekData.gananciaPrev.total)}</p>
             </div>
             <div className="rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">Ganancia de la semana</p>
               <p className={`text-lg font-bold ${weekData.gananciaSemana >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                {formatCOP(weekData.gananciaSemana)}
+                {formatPaymentCOP(weekData.gananciaSemana)}
               </p>
             </div>
             <div className="rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">Variación de Compras en la semana</p>
               <p className={`text-lg font-bold ${weekData.comprasSemana >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                {formatCOP(weekData.comprasSemana)}
+                {formatPaymentCOP(weekData.comprasSemana)}
               </p>
             </div>
           </div>
@@ -717,7 +718,7 @@ export function CajaManager({
                           <p className="text-xs text-muted-foreground">{r.fuente}</p>
                         </td>
                         <td className={cn("py-2 text-right font-semibold", r.amount >= 0 ? "text-emerald-600" : "text-red-600")}>
-                          {r.amount >= 0 ? "+" : "−"}{formatCOP(Math.abs(Number(r.amount)))}
+                          {r.amount >= 0 ? "+" : "−"}{formatPaymentCOP(Math.abs(Number(r.amount)))}
                         </td>
                         <td className="py-2 text-right">
                           {MANUAL_TIPOS.includes(r.tipo) && !r.ref_type?.startsWith("courier_") ? (
@@ -854,7 +855,7 @@ export function CajaManager({
                     ({manTipo === "INGRESO_EXTRA" || (manTipo === "AJUSTE" && manIngreso) ? "entra" : "sale"})
                   </span>
                 </Label>
-                <Input name="amount" type="number" min={0.01} step="any" inputMode="decimal" placeholder="50000" required />
+                <Input name="amount" type="number" min={0.01} step="0.01" inputMode="decimal" placeholder="50000" required />
               </div>
 
               <div className="space-y-2">
@@ -933,7 +934,14 @@ export function CajaManager({
             <div className="grid grid-cols-[2fr_3fr] gap-4">
               <div className="space-y-2">
                 <Label>Valor (COP) *</Label>
-                <Input name="amount" type="number" min={0.01} step="any" inputMode="decimal" placeholder="50000" required />
+                <Input name="amount" type="number" min={0.01} step="0.01" inputMode="decimal" placeholder="50000" required />
+                <Button type="button" variant="outline" size="sm" disabled={saving || disponible <= 0}
+                  onClick={(event) => {
+                    const input = event.currentTarget.form?.elements.namedItem("amount");
+                    if (input instanceof HTMLInputElement) input.value = disponible.toFixed(2);
+                  }}>
+                  Usar todo el saldo de {trMetodo === "EFECTIVO" ? "efectivo" : "transferencia"}
+                </Button>
               </div>
 
               <div className="space-y-2">

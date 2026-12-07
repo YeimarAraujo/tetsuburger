@@ -4,6 +4,11 @@ export interface CourierOption {
   active: boolean;
 }
 
+export function pendingDeliveryCount(days: Record<string, number> | undefined, cutoff: string) {
+  return Object.entries(days ?? {}).reduce((sum, [day, count]) =>
+    day <= cutoff ? sum + count : sum, 0);
+}
+
 export interface Courier extends CourierOption {
   phone: string;
   auth_user_id?: string | null;

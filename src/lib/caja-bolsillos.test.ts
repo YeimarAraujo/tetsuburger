@@ -9,6 +9,11 @@ const rows: BolsilloMovement[] = [
 ];
 
 describe("saldoBolsillo", () => {
+  it("queda exactamente en cero al trasladar el saldo con centavos", () => {
+    const movimientos = [100.10, 0.20, -100.30].map((amount) => ({ ...rows[1], amount }));
+    expect(saldoBolsillo(movimientos, "GANANCIA").total).toBe(0);
+  });
+
   it("suma solo los movimientos de esa base, por medio de pago", () => {
     expect(saldoBolsillo(rows, "COMPRAS")).toEqual({
       efectivo: 20000,

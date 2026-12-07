@@ -23,7 +23,7 @@ export const cajaManualMovementSchema = z.object({
   amount: z.coerce
     .number({ message: "Valor inválido" })
     .min(0.01, "El valor debe ser mayor a 0")
-    .max(9_999_999_999),
+    .multipleOf(0.01, "Usa hasta dos decimales").max(9_999_999_999),
   description: z
     .string()
     .trim()
@@ -44,7 +44,7 @@ export const cajaTransferSchema = z.object({
   amount: z.coerce
     .number({ message: "Valor inválido" })
     .min(0.01, "El valor debe ser mayor a 0")
-    .max(9_999_999_999),
+    .multipleOf(0.01, "Usa hasta dos decimales").max(9_999_999_999),
   description: z.string().trim().max(200).default(""),
 });
 

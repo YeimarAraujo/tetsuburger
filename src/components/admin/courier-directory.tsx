@@ -12,9 +12,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 
 type Editor = { mode: "edit" | "account"; row?: Courier };
 
-export function CourierDirectory({ couriers, inTransit, canEdit, dispatchEnabled, pricing }: {
+export function CourierDirectory({ couriers, inTransit, pendingCounts, canEdit, dispatchEnabled, pricing }: {
   couriers: Courier[];
   inTransit: Record<string, number>;
+  pendingCounts: Record<string, number> | null;
   canEdit: boolean;
   dispatchEnabled?: boolean;
   pricing?: ReactNode;
@@ -109,6 +110,7 @@ export function CourierDirectory({ couriers, inTransit, canEdit, dispatchEnabled
                       {row.auth_user_id ? (row.active && row.available ? "Disponible en app" : "Cuenta vinculada") : "Sin cuenta de app"}
                     </Badge>}
                     {Boolean(inTransit[row.id]) && <Badge variant="outline">{inTransit[row.id]} en camino</Badge>}
+                    <Badge variant="outline">{pendingCounts ? pendingCounts[row.id] ?? 0 : "—"} por liquidar</Badge>
                   </div>
                 </div>
               </div>
