@@ -13,10 +13,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { checkStaff } from "@/features/auth/guard";
-import { listCourierSettlements } from "@/features/couriers/queries";
-import { settlementTotals } from "@/features/couriers/types";
+import { listCourierSettlements, listPendingDeliveryCounts } from "@/features/couriers/queries";
+import { pendingDeliveryCount, settlementTotals } from "@/features/couriers/types";
 import { bogotaToday } from "@/lib/bogota";
-import { formatCOP } from "@/lib/format";
+import { formatPaymentCOP } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Domiciliarios · TETSU BURGER Admin" };
@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CouriersPage() {
   const supabase = await createClient();
-  const [staff, couriers, orders, { settlements, unavailable }, dispatchFlags] = await Promise.all([
+  const [staff, couriers, orders, { settlements, unavailable }, pendingCounts, dispatchFlags] = await Promise.all([
     checkStaff(),
     supabase.from("couriers").select("*").order("name"),
     supabase.from("orders").select("id, order_number, status, courier_id, courier_external")
@@ -32,6 +32,7 @@ export default async function CouriersPage() {
       .in("status", ["LISTO", "EN_CAMINO"])
       .or("courier_id.not.is.null,courier_external.eq.true").order("order_number", { ascending: false }),
     listCourierSettlements(),
+    listPendingDeliveryCounts(),
     supabase.from("settings").select("key,value").in("key", [
       "delivery_module_enabled", "delivery_driver_app_enabled", "delivery_live_tracking_enabled", "delivery_push_enabled",
     ]),
@@ -64,10 +65,14 @@ export default async function CouriersPage() {
   }
   const payable = settlements.reduce((sum, row) => sum + settlementTotals(row).payable, 0);
   const team = couriers.data ?? [];
+  const today = bogotaToday();
+  const pendingByCourier = pendingCounts && Object.fromEntries(
+    Object.entries(pendingCounts).map(([id, days]) => [id, pendingDeliveryCount(days, today)])
+  );
   const metrics = [
     { label: "Domiciliarios activos", value: couriers.error ? "—" : String(team.filter((row) => row.active).length), detail: `${team.length} registrados`, icon: Users },
     { label: "Pedidos en camino", value: orders.error ? "—" : String(onTheWay.length), detail: `${waiting.length} por salir`, icon: Truck },
-    { label: "Por pagar", value: unavailable ? "—" : formatCOP(payable), detail: "De liquidaciones generadas", icon: Wallet },
+    { label: "Por pagar", value: unavailable ? "—" : formatPaymentCOP(payable), detail: "De liquidaciones generadas", icon: Wallet },
     { label: "Cuentas de app", value: couriers.error ? "—" : String(team.filter((row) => row.auth_user_id).length),
       detail: `${team.filter((row) => row.active && row.auth_user_id && row.available).length} disponibles`, icon: Smartphone },
   ];
@@ -100,7 +105,7 @@ export default async function CouriersPage() {
             <TabsTrigger value="seguimiento" className="px-2 sm:px-4"><MapPin className="hidden sm:block" /> Seguimiento</TabsTrigger>
           </TabsList>
           <TabsContent value="equipo" className="space-y-4">
-            {!couriers.error && <CourierDirectory couriers={team} inTransit={inTransit} canEdit={!!staff.isAdmin}
+            {!couriers.error && <CourierDirectory couriers={team} inTransit={inTransit} pendingCounts={pendingByCourier} canEdit={!!staff.isAdmin}
               dispatchEnabled={dispatchEnabled} pricing={staff.isAdmin ? <DeliveryPricingPanel /> : undefined} />}
           </TabsContent>
           <TabsContent value="seguimiento" className="space-y-4">
@@ -153,7 +158,7 @@ export default async function CouriersPage() {
                 <p className="text-muted-foreground">Consulta las tarifas de cada entrega, los pagos registrados y el saldo pendiente.</p>
               </div>
               <div className="flex flex-wrap items-end gap-3">
-                <CourierSettlementCutoff today={bogotaToday()} />
+                <CourierSettlementCutoff today={bogotaToday()} couriers={team.map(({ id, name }) => ({ id, name }))} counts={couriers.error ? null : pendingCounts} />
                 <Button asChild variant="outline"><Link href="/admin/export/domiciliarios"><Download className="size-4" /> Exportar CSV</Link></Button>
               </div>
             </div>

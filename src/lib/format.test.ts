@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   formatCOP,
+  formatPaymentCOP,
   formatOrderNumber,
   formatDate,
   toFiniteNumber,
 } from "./format";
 
 describe("formatCOP", () => {
+  it("muestra incluso un centavo pendiente en los pagos", () => {
+    expect(formatPaymentCOP(0.01).replace(/\s/g, "")).toBe("$0,01");
+  });
+
   it("formatea pesos sin decimales", () => {
     expect(formatCOP(68000).replace(/\s/g, "")).toBe("$68.000");
   });

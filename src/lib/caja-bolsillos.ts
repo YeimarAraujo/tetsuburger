@@ -35,8 +35,9 @@ export function saldoBolsillo(
   for (const r of rows) {
     if (r.bolsillo !== bolsillo) continue;
     if (upToDate && r.movement_date > upToDate) continue;
-    if (r.metodo === "TRANSFERENCIA") transferencia += Number(r.amount);
-    else efectivo += Number(r.amount);
+    const centavos = Math.round(Number(r.amount) * 100);
+    if (r.metodo === "TRANSFERENCIA") transferencia += centavos;
+    else efectivo += centavos;
   }
-  return { efectivo, transferencia, total: efectivo + transferencia };
+  return { efectivo: efectivo / 100, transferencia: transferencia / 100, total: (efectivo + transferencia) / 100 };
 }

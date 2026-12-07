@@ -18,7 +18,7 @@ import {
   deleteSocio,
   deleteSocioMovimiento,
 } from "@/features/caja/socios-actions";
-import { formatCOP, formatDate } from "@/lib/format";
+import { formatPaymentCOP, formatDate } from "@/lib/format";
 import { bogotaToday } from "@/lib/bogota";
 import { BOLSILLO_LABEL } from "@/lib/caja-bolsillos";
 import type { CajaBolsillo, CajaMetodo } from "@/types/db";
@@ -99,12 +99,12 @@ export function CajaSociosCard({
   const resumen = useMemo(() => {
     return socios.map((s) => {
       const movs = movimientos.filter((m) => m.socio_id === s.id);
-      const prestado = movs
+      const prestadoCentavos = movs
         .filter((m) => m.tipo === "PRESTAMO")
-        .reduce((acc, m) => acc + m.amount, 0);
-      const abonado = movs
+        .reduce((acc, m) => acc + Math.round(m.amount * 100), 0);
+      const abonadoCentavos = movs
         .filter((m) => m.tipo === "ABONO")
-        .reduce((acc, m) => acc + m.amount, 0);
+        .reduce((acc, m) => acc + Math.round(m.amount * 100), 0);
       const ultimoAbono = movs
         .filter((m) => m.tipo === "ABONO")
         .reduce<string | null>(
@@ -114,9 +114,9 @@ export function CajaSociosCard({
       return {
         socio: s,
         movs,
-        prestado,
-        abonado,
-        debe: prestado - abonado,
+        prestado: prestadoCentavos / 100,
+        abonado: abonadoCentavos / 100,
+        debe: (prestadoCentavos - abonadoCentavos) / 100,
         ultimoAbono,
       };
     });
@@ -251,7 +251,7 @@ export function CajaSociosCard({
           <div className="rounded-lg bg-primary/5 px-4 py-3">
             <p className="text-xs text-muted-foreground">Total que deben los socios</p>
             <p className={cn("text-xl font-bold", totalDeuda > 0 ? "text-red-600" : "text-emerald-600")}>
-              {formatCOP(totalDeuda)}
+              {formatPaymentCOP(totalDeuda)}
             </p>
           </div>
 
@@ -294,8 +294,8 @@ export function CajaSociosCard({
                               {r.socio.nombre}
                             </button>
                           </td>
-                          <td className="py-2 pr-3 text-right">{formatCOP(r.prestado)}</td>
-                          <td className="py-2 pr-3 text-right text-emerald-600">{formatCOP(r.abonado)}</td>
+                          <td className="py-2 pr-3 text-right">{formatPaymentCOP(r.prestado)}</td>
+                          <td className="py-2 pr-3 text-right text-emerald-600">{formatPaymentCOP(r.abonado)}</td>
                           <td className="py-2 pr-3 text-right font-semibold">
                             {saldado ? (
                               <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600">
@@ -303,7 +303,7 @@ export function CajaSociosCard({
                               </Badge>
                             ) : (
                               <span className={r.debe > 0 ? "text-red-600" : undefined}>
-                                {formatCOP(r.debe)}
+                                {formatPaymentCOP(r.debe)}
                               </span>
                             )}
                           </td>
@@ -363,7 +363,7 @@ export function CajaSociosCard({
                                       >
                                         {m.tipo === "ABONO" ? "Abono" : "Préstamo"}
                                       </Badge>
-                                      <span className="font-semibold">{formatCOP(m.amount)}</span>
+                                      <span className="font-semibold">{formatPaymentCOP(m.amount)}</span>
                                       <span className="text-muted-foreground">
                                         {METODO_LABEL[m.metodo]} ·{" "}
                                         {m.tipo === "ABONO" ? "entró a" : "salió de"}{" "}
@@ -440,7 +440,7 @@ export function CajaSociosCard({
           <form onSubmit={handleCreateMov} className="space-y-4">
             <p className="text-xs text-muted-foreground">
               Hoy debe{" "}
-              <span className="font-semibold text-foreground">{formatCOP(Math.max(movDeuda, 0))}</span>
+              <span className="font-semibold text-foreground">{formatPaymentCOP(Math.max(movDeuda, 0))}</span>
               .
             </p>
 
@@ -478,7 +478,7 @@ export function CajaSociosCard({
                   name="amount"
                   type="number"
                   min={0.01}
-                  step="any"
+                  step="0.01"
                   inputMode="decimal"
                   placeholder="50000"
                   required

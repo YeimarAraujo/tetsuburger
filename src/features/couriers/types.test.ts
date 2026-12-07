@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { settlementTotals, type CourierSettlement } from "./types";
+import { pendingDeliveryCount, settlementTotals, type CourierSettlement } from "./types";
+
+it("incluye las entregas pendientes hasta el día de corte inclusive", () => {
+  const days = { "2026-12-04": 2, "2026-12-05": 3, "2026-12-06": 1 };
+  expect(pendingDeliveryCount(days, "2026-12-05")).toBe(5);
+  expect(pendingDeliveryCount(undefined, "2026-12-05")).toBe(0);
+});
 
 describe("settlementTotals", () => {
   it("descuenta los pagos y las rendiciones de sus respectivos saldos", () => {

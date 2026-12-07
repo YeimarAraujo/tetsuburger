@@ -6,6 +6,14 @@ export function toFiniteNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+const paymentFormatter = new Intl.NumberFormat("es-CO", {
+  style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+
+export function formatPaymentCOP(amount: number | string): string {
+  return paymentFormatter.format(Math.round(toFiniteNumber(amount) * 100) / 100 || 0);
+}
+
 /** Formatea montos en COP sin decimales: 68000 -> "$68.000" */
 export function formatCOP(amount: number | string): string {
   const parsed = typeof amount === "string" ? parseFloat(amount) : amount;

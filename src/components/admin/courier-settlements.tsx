@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { recordCourierTransaction } from "@/features/couriers/actions";
 import { settlementTotals, type CourierSettlement } from "@/features/couriers/types";
-import { formatCOP, formatDate } from "@/lib/format";
+import { formatPaymentCOP, formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -53,7 +53,7 @@ export function CourierSettlementCard({ row }: { row: CourierSettlement }) {
           <p className="text-sm text-muted-foreground">{row.courier_deliveries.length} {row.courier_deliveries.length === 1 ? "entrega" : "entregas"} · {formatDate(`${row.closing_date}T12:00:00Z`)}</p>
         </div>
         <div className="text-right">
-          <p className="font-semibold tabular-nums">{formatCOP(totals.payable)}</p>
+          <p className="font-semibold tabular-nums">{formatPaymentCOP(totals.payable)}</p>
           <p className="text-xs text-muted-foreground">{totals.payable > 0 ? "Por pagar" : "Sin saldo"}</p>
         </div>
         <DialogTrigger asChild>
@@ -66,15 +66,15 @@ export function CourierSettlementCard({ row }: { row: CourierSettlement }) {
         <DialogDescription>Corte del {formatDate(`${row.closing_date}T12:00:00Z`)}</DialogDescription>
       </DialogHeader>
       <dl className="my-3 grid grid-cols-2 gap-3 rounded-lg bg-muted/60 p-3 text-sm sm:grid-cols-3">
-        <div><dt className="text-muted-foreground">Total ganado</dt><dd className="font-semibold">{formatCOP(totals.earned)}</dd></div>
-        <div><dt className="text-muted-foreground">Pagado</dt><dd className="font-semibold">{formatCOP(totals.earned - totals.payable)}</dd></div>
-        <div><dt className="text-muted-foreground">Por pagar</dt><dd className="font-semibold">{formatCOP(totals.payable)}</dd></div>
+        <div><dt className="text-muted-foreground">Total ganado</dt><dd className="font-semibold">{formatPaymentCOP(totals.earned)}</dd></div>
+        <div><dt className="text-muted-foreground">Pagado</dt><dd className="font-semibold">{formatPaymentCOP(totals.earned - totals.payable)}</dd></div>
+        <div><dt className="text-muted-foreground">Por pagar</dt><dd className="font-semibold">{formatPaymentCOP(totals.payable)}</dd></div>
       </dl>
       <ul className="mb-4 divide-y text-sm">
         {row.courier_deliveries.map((delivery) => (
           <li key={delivery.order_id} className="flex flex-wrap justify-between gap-x-3 py-2">
             <span>Pedido #{delivery.order_number} <span className="text-muted-foreground">· {formatDate(delivery.delivered_at)}</span></span>
-            <span className="font-medium tabular-nums">{formatCOP(Number(delivery.rate))}</span>
+            <span className="font-medium tabular-nums">{formatPaymentCOP(Number(delivery.rate))}</span>
           </li>
         ))}
       </ul>
@@ -82,7 +82,7 @@ export function CourierSettlementCard({ row }: { row: CourierSettlement }) {
         <ul className="mb-4 space-y-1 border-t pt-3 text-sm">
           {row.courier_transactions.map((transaction) => (
             <li key={transaction.id}>
-              {movementLabels[transaction.kind]} · {formatCOP(Number(transaction.amount))}
+              {movementLabels[transaction.kind]} · {formatPaymentCOP(Number(transaction.amount))}
               {" · "}{transaction.method === "EFECTIVO" ? "Efectivo" : "Transferencia"}
               {" · "}{formatDate(`${transaction.transaction_date}T12:00:00Z`)}
             </li>
