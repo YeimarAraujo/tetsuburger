@@ -1,5 +1,8 @@
 "use client";
 
+import { BarrioSelect } from "@/components/barrio-select";
+import { obtenerBarrio } from "@/features/delivery/barrios";
+
 import { useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -91,9 +94,11 @@ export function ManualOrderForm({
   const [address, setAddress] = useState("");
   const [courier, setCourier] = useState("");
   const [deliveryFee, setDeliveryFee] = useState(String(defaultDeliveryFee));
-  const [feeMode, setFeeMode] = useState("none");
+  const [feeMode, setFeeMode] = useState("barrio");
   const [subsidy, setSubsidy] = useState("");
-  const chargeDeliveryFee = feeMode === "charge";
+  const [barrio, setBarrio] = useState("");
+  const tarifa = obtenerBarrio(barrio)?.tarifa;
+  const chargeDeliveryFee = feeMode === "charge" || feeMode === "barrio";
   const [deliveryRetained, setDeliveryRetained] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("EFECTIVO");
   // Pago mixto: el efectivo es la fuente de verdad; la transferencia es
@@ -114,7 +119,7 @@ export function ManualOrderForm({
     () => lines.reduce((sum, l) => sum + lineTotal(l), 0),
     [lines]
   );
-  const fee = deliveryType === "DOMICILIO" && chargeDeliveryFee ? Number(deliveryFee || 0) : 0;
+  const fee = deliveryType === "DOMICILIO" && chargeDeliveryFee ? (feeMode === "barrio" ? tarifa ?? 0 : Number(deliveryFee || 0)) : 0;
   const base = subtotal + fee;
   const finalValueNum =
     finalValue === "" || isNaN(Number(finalValue)) || Number(finalValue) < 0
@@ -170,6 +175,10 @@ export function ManualOrderForm({
   }
 
   async function handleSubmit() {
+    if (deliveryType === "DOMICILIO" && (!barrio || address.trim().length < 5)) {
+      toast.error("Selecciona el barrio y escribe la dirección de entrega");
+      return;
+    }
     if (deliveryType === "DOMICILIO" && feeMode === "covered" && (subsidy === "" || Number(subsidy) < 0)) {
       toast.error("Indica cuánto paga Tetsu al repartidor");
       return;
@@ -192,6 +201,8 @@ export function ManualOrderForm({
         customer_address: address,
         delivery_type: deliveryType,
         courier: deliveryType === "DOMICILIO" && courier ? courier : undefined,
+        barrio: deliveryType === "DOMICILIO" ? barrio : undefined,
+        tarifa_barrio: feeMode === "barrio",
         delivery_fee: fee,
         delivery_fee_pending: deliveryType === "DOMICILIO" && feeMode === "pending",
         delivery_subsidy: deliveryType === "DOMICILIO" && feeMode === "covered" ? Number(subsidy) : undefined,
@@ -334,6 +345,7 @@ export function ManualOrderForm({
                   <option value="none">Sin cargo</option>
                   <option value="pending">Por definir</option>
                   <option value="charge">Paga el cliente</option>
+                  <option value="barrio">Por barrio</option>
                   <option value="covered">Cubre Tetsu</option>
                 </select>
                 <Input
@@ -341,7 +353,8 @@ export function ManualOrderForm({
                   min={0}
                   step="any"
                   inputMode="decimal"
-                  value={deliveryType === "DOMICILIO" && chargeDeliveryFee ? deliveryFee : 0}
+                  value={deliveryType === "DOMICILIO" && chargeDeliveryFee ? (feeMode === "barrio" ? fee : deliveryFee) : 0}
+                  readOnly={feeMode === "barrio"}
                   disabled={deliveryType !== "DOMICILIO" || !chargeDeliveryFee}
                   onChange={(e) => setDeliveryFee(e.target.value)}
                   className="h-7 w-24 text-right"
@@ -425,8 +438,9 @@ export function ManualOrderForm({
 
             {deliveryType === "DOMICILIO" ? (
               <div className="space-y-1.5">
+                <BarrioSelect value={barrio} onChange={setBarrio} />
                 <Label>Dirección *</Label>
-                <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Calle 00 #00-00" maxLength={200} />
+                <Input required value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Calle 00 #00-00" maxLength={200} />
               </div>
             ) : null}
 
@@ -440,7 +454,7 @@ export function ManualOrderForm({
                 </select>
                 {courier && courier !== "external" && (
                   <span className="text-xs font-normal text-muted-foreground">
-                    {feeMode === "pending" ? "El pago se confirma antes del despacho." :
+                    {feeMode === "pending" || (feeMode === "barrio" && tarifa == null) ? "El pago se confirma antes del despacho." :
                       `El domiciliario gana ${formatCOP(feeMode === "covered" ? Number(subsidy) : fee)} por este pedido.`}
                   </span>
                 )}

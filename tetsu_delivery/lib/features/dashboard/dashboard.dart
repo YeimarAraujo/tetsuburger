@@ -67,6 +67,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
       if (intent != null) {
         try {
           await queue.sync(intent);
+          if (mounted) ref.invalidate(historyProvider);
           notice('Entrega confirmada.');
         } on DriverFailure catch (error) {
           if (!error.retryable && error.status != 401) notice(error.message);
@@ -241,10 +242,15 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                   _OrderTitle(order),
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: busy || !order.onTheWay || pending != null
+                    onPressed:
+                        busy || !order.canCompleteInApp || pending != null
                         ? null
                         : () => complete(order),
-                    child: const Text('Registrar entrega pendiente'),
+                    child: Text(
+                      order.requiresOperator
+                          ? 'Cierre a cargo del operador'
+                          : 'Registrar entrega pendiente',
+                    ),
                   ),
                 ],
                 OutlinedButton(
@@ -381,7 +387,12 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
           if (order.reference != null) Text(order.reference!),
           if (order.paymentMethod != null)
             Text('Pago · ${order.paymentMethod}'),
-          if (order.cash != null) Text('Por recaudar · ${money(order.cash)}'),
+          if (order.requiresOperator)
+            const Text(
+              'Entrega el efectivo en caja para que el operador confirme el pedido.',
+            ),
+          if ((order.cash ?? 0) > 0)
+            Text('Por recaudar · ${money(order.cash)}'),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -420,10 +431,14 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: busy || !order.onTheWay || pending != null
+            onPressed: busy || !order.canCompleteInApp || pending != null
                 ? null
                 : () => complete(order),
-            child: const Text('Pedido entregado'),
+            child: Text(
+              order.requiresOperator
+                  ? 'Cierre a cargo del operador'
+                  : 'Pedido entregado',
+            ),
           ),
         ],
       ),

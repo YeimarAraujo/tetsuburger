@@ -1,5 +1,6 @@
 "use server";
 
+import { direccionConBarrio, obtenerBarrio } from "@/features/delivery/barrios";
 import { z } from "zod";
 import { checkStaff } from "@/features/auth/guard";
 import {
@@ -17,6 +18,8 @@ const manualSchema = z
   .object({
     customer_name: z.string().trim().min(1, "El nombre es obligatorio").max(80),
     customer_phone: z.string().trim().max(30).default(""),
+    barrio: z.string().optional(),
+    tarifa_barrio: z.boolean().default(false),
     customer_address: z.string().trim().max(200).default(""),
     delivery_type: z.enum(["DOMICILIO", "RECOGIDA", "LOCAL"]),
     delivery_fee: z.coerce.number().min(0).max(999_999),
@@ -59,10 +62,16 @@ export async function createManualOrder(
   const data = parsed.data;
   const subtotal = built.subtotal ?? 0;
 
-  // RECOGIDA/LOCAL no llevan costo de domicilio
-  const deliveryFee =
-    data.delivery_type === "DOMICILIO" && !data.delivery_fee_pending && data.delivery_subsidy === undefined ? Number(data.delivery_fee) : 0;
-  // Si el pedido es exento (sin cargo de domicilio), no puede marcarse como retenido.
+  const isDelivery = data.delivery_type === "DOMICILIO";
+  const barrio = isDelivery ? obtenerBarrio(data.barrio) : undefined;
+  if (isDelivery && !barrio) return { error: "Selecciona un barrio de la lista." };
+  const address = barrio ? direccionConBarrio(data.customer_address, barrio.nombre) : "";
+  if (address.length > 200) return { error: "Acorta la dirección de entrega." };
+  const pending = isDelivery && data.delivery_subsidy === undefined &&
+    (data.delivery_fee_pending || (data.tarifa_barrio && barrio?.tarifa == null));
+  const deliveryFee = isDelivery && !pending && data.delivery_subsidy === undefined
+    ? (data.tarifa_barrio ? barrio?.tarifa ?? 0 : data.delivery_fee) : 0;
+
   const deliveryFeeRetained =
     data.delivery_fee_retained && deliveryFee > 0;
   const base = subtotal + deliveryFee;
@@ -86,14 +95,13 @@ export async function createManualOrder(
     subtotal,
     deliveryFee,
     deliveryFeeRetained,
-    deliveryFeePending: data.delivery_type === "DOMICILIO" && data.delivery_fee_pending && data.delivery_subsidy === undefined,
+    deliveryFeePending: pending,
     deliverySubsidy: data.delivery_type === "DOMICILIO" ? data.delivery_subsidy : undefined,
     finalAdjustment,
     total,
     customerName: data.customer_name,
     customerPhone: data.customer_phone,
-    customerAddress:
-      data.delivery_type === "DOMICILIO" ? data.customer_address : "",
+    customerAddress: address,
     notes: data.notes,
     deliveryType: data.delivery_type,
     courier: data.delivery_type === "DOMICILIO" ? data.courier : undefined,

@@ -49,13 +49,9 @@ function pickSuggestions(catalog: CatalogEntry[], productIdsInCart: Set<string>)
 }
 
 export function ResumenContent({
-  deliveryFee,
-  deliveryFeeAconvenir,
   catalog,
   promos = [],
 }: {
-  deliveryFee: number;
-  deliveryFeeAconvenir?: boolean;
   catalog: CatalogEntry[];
   promos?: PublicPromotion[];
 }) {
@@ -185,11 +181,7 @@ export function ResumenContent({
             <span className="tabular-nums text-price">{formatCOP(subtotal)}</span>
           </div>
           <p className="text-xs text-muted-foreground">
-            {deliveryFeeAconvenir
-              ? "Si es a domicilio, el valor se confirma por WhatsApp según tu zona."
-              : deliveryFee > 0
-                ? `Si es a domicilio se suman ${formatCOP(deliveryFee)}. Pasando a recoger no tiene costo.`
-                : "Eliges domicilio o recogida en el siguiente paso."}
+            En el siguiente paso puedes consultar el costo del domicilio o elegir recogida sin costo.
           </p>
 
           <div className="grid gap-2 sm:grid-cols-2">

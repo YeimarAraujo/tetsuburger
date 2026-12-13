@@ -20,8 +20,7 @@ export const revalidate = 300;
 export default async function ResumenPage() {
   const supabase = createPublicClient();
 
-  const [settingsRes, categoriesRes, productsRes, promosRes] = await Promise.all([
-    supabase.from("settings").select("key, value").eq("is_public", true),
+  const [categoriesRes, productsRes, promosRes] = await Promise.all([
     supabase.from("categories").select("id").eq("is_active", true).order("display_order"),
     supabase
       .from("products")
@@ -33,13 +32,6 @@ export default async function ResumenPage() {
       .order("name"),
     supabase.rpc("get_public_promotions"),
   ]);
-
-  const settings = Object.fromEntries(
-    (settingsRes.data ?? []).map((r) => [r.key, r.value])
-  ) as Record<string, unknown>;
-
-  const deliveryFee = Number(settings.delivery_fee ?? 0);
-  const deliveryFeeAconvenir = settings.delivery_fee_a_convenir === true;
 
   const categoryOrder = new Map(
     (categoriesRes.data ?? []).map((c, index) => [c.id, index])
@@ -58,8 +50,6 @@ export default async function ResumenPage() {
       <Header />
       <div className="flex-1">
         <ResumenContent
-          deliveryFee={deliveryFee}
-          deliveryFeeAconvenir={deliveryFeeAconvenir}
           catalog={catalog}
           promos={parsePublicPromotions(promosRes.data)}
         />
