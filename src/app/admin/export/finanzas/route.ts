@@ -4,10 +4,12 @@ import { bogotaDate, csvText } from "@/lib/csv";
 import { bogotaToday } from "@/lib/bogota";
 import { getCogsForOrders, sumCogs } from "@/features/finance/cogs";
 import { fetchExpenses } from "@/features/finance/expenses";
-import { splitExpenses } from "@/lib/sales-analytics";
+import { readPages, getLiquidity } from "@/features/finance/queries";
+import { labels } from "@/features/finance/liquidity";
+import { addDays, splitExpenses } from "@/lib/sales-analytics";
 import { splitOrderPayment } from "@/lib/payments";
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+import { z } from "zod";
 const money = (n: number) => String(Math.round(n * 100) / 100).replace(".", ",");
 
 /**
@@ -26,26 +28,30 @@ export async function GET(request: NextRequest) {
 
   const params = request.nextUrl.searchParams;
   const today = bogotaToday();
-  const rawFrom = params.get("from") ?? "";
-  const rawTo = params.get("to") ?? "";
-  const from = DATE_RE.test(rawFrom) ? rawFrom : `${today.slice(0, 8)}01`;
-  const to = DATE_RE.test(rawTo) ? rawTo : today;
+  const dates = z.object({ from: z.iso.date(), to: z.iso.date() }).safeParse({
+    from: params.get("from") ?? addDays(today, -29), to: params.get("to") ?? today,
+  });
+  if (!dates.success || dates.data.from > dates.data.to || dates.data.to > today) {
+    return new NextResponse("Período inválido", { status: 400 });
+  }
+  const { from, to } = dates.data;
 
-  const [{ data: orders }, expenses, { data: production }] = await Promise.all([
-    supabase
+  const [orders, expenses, production, flow] = await Promise.all([
+    readPages((start, end) => supabase
       .from("orders")
       .select("id, order_number, customer_name, subtotal, final_adjustment, payment_method, transfer_amount, created_at")
       .eq("status", "ENTREGADO")
       .gte("created_at", `${from}T00:00:00-05:00`)
-      .lte("created_at", `${to}T23:59:59-05:00`)
-      .order("created_at"),
+      .lt("created_at", `${addDays(to, 1)}T00:00:00-05:00`)
+      .order("created_at").order("id").range(start, end)),
     fetchExpenses(supabase, from, to),
-    supabase
+    readPages((start, end) => supabase
       .from("production_records")
       .select("record_date, description, total_cost, item:inventory_items(name)")
       .gte("record_date", from)
       .lte("record_date", to)
-      .order("record_date"),
+      .order("record_date").order("id").range(start, end)),
+    getLiquidity(from, to, today),
   ]);
 
   const delivered = orders ?? [];
@@ -119,8 +125,15 @@ export async function GET(request: NextRequest) {
   lines.push(["Ventas entregadas (sin domicilios)", money(totalSales)].join(";"));
   lines.push(["(-) Costo de lo vendido", money(cogsTotal)].join(";"));
   lines.push(["(-) Gastos operativos", money(operating)].join(";"));
-  lines.push(["UTILIDAD NETA", money(netProfit)].join(";"));
+  lines.push(["UTILIDAD OPERATIVA REGISTRADA", money(netProfit)].join(";"));
   lines.push(["Las compras de materia prima y los empaques ya están dentro del costo de lo vendido.", ""].join(";"));
+
+  lines.push("", "=== FLUJO DE EFECTIVO ===", "Concepto;Entradas;Salidas");
+  for (const row of flow.groups) {
+    lines.push([labels[row.key], money(row.incoming), money(row.outgoing)].join(";"));
+  }
+  lines.push("Saldo inicial;" + money(flow.opening), "Flujo neto;" + money(flow.change),
+    "Saldo final;" + money(flow.closing));
 
   const csv = "﻿" + lines.join("\r\n");
 
