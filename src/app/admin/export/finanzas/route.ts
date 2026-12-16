@@ -1,3 +1,4 @@
+import { categoryLabel, purchaseFields, summarizePurchases } from "@/features/finance/purchases";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { bogotaDate, csvText } from "@/lib/csv";
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
     fetchExpenses(supabase, from, to),
     readPages((start, end) => supabase
       .from("production_records")
-      .select("record_date, description, total_cost, item:inventory_items(name)")
+      .select(`${purchaseFields}, item:inventory_items(name)` as const)
       .gte("record_date", from)
       .lte("record_date", to)
       .order("record_date").order("id").range(start, end)),
@@ -109,17 +110,20 @@ export async function GET(request: NextRequest) {
   lines.push("");
 
   let totalProduction = 0;
-  lines.push("=== COMPRAS DE MATERIA PRIMA (referencia) ===");
-  lines.push(["Fecha", "Insumo", "Descripción", "Costo total"].join(";"));
+  lines.push("=== COMPRAS DE PRODUCCIÓN ===");
+  lines.push(["Fecha", "Insumo", "Descripción", "Costo total", "Categoría"].join(";"));
   for (const p of production ?? []) {
     const cost = Number(p.total_cost);
     totalProduction += cost;
     const item = (p.item as unknown as { name?: string } | null)?.name ?? "";
-    lines.push([p.record_date, csvText(item), csvText(p.description ?? ""), money(cost)].join(";"));
+    lines.push([p.record_date, csvText(item), csvText(p.description ?? ""), money(cost), categoryLabel(p.purchase_category)].join(";"));
   }
   lines.push(["", "", "TOTAL COMPRAS", money(totalProduction)].join(";"));
   lines.push("");
 
+  const breakdown = summarizePurchases(production);
+  lines.push("Alimentos antes de ajustes;" + money(breakdown.food), "Empaques;" + money(breakdown.packaging),
+    "Desechables;" + money(breakdown.disposable), "Otros;" + money(breakdown.other), "Sin clasificar;" + money(breakdown.pending));
   const netProfit = totalSales - cogsTotal - operating;
   lines.push("=== RESUMEN ===");
   lines.push(["Ventas entregadas (sin domicilios)", money(totalSales)].join(";"));

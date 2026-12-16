@@ -15,11 +15,22 @@ final driverApiProvider = Provider<DriverApi>((ref) {
 });
 
 final dashboardProvider = FutureProvider.autoDispose<DashboardData>(
-  (ref) => ref.watch(driverApiProvider).dashboard(),
+  (ref) => ref
+      .watch(driverApiProvider)
+      .dashboard()
+      .timeout(
+        const Duration(seconds: 18),
+        onTimeout: () => throw const DriverFailure(
+          'El turno tardó demasiado en cargar. Revisa tu conexión e intenta de nuevo.',
+          offline: true,
+        ),
+      ),
+  retry: (_, _) => null,
 );
 
 final historyProvider = FutureProvider.autoDispose<List<Delivery>>(
   (ref) => ref.watch(driverApiProvider).history(),
+  retry: (_, _) => null,
 );
 
 class DriverFailure implements Exception {
@@ -50,15 +61,18 @@ class DriverApi {
       await call('GET', 'me') as Map<String, dynamic>,
     );
     if (!driver.dispatchEnabled) return DashboardData(driver: driver);
-    final responses = await Future.wait([
-      call('GET', 'active-delivery'),
-      call('GET', 'offers'),
-    ]);
-    final active = responses.first as Map<String, dynamic>?;
+    final active =
+        await call('GET', 'active-delivery') as Map<String, dynamic>?;
+    if (active != null) {
+      return DashboardData(
+        driver: driver,
+        active: Delivery.fromJson(active, active: true),
+      );
+    }
+    if (!driver.available) return DashboardData(driver: driver);
     return DashboardData(
       driver: driver,
-      active: active == null ? null : Delivery.fromJson(active, active: true),
-      offers: _deliveries(responses.last),
+      offers: _deliveries(await call('GET', 'offers')),
     );
   }
 

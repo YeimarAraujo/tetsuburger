@@ -35,22 +35,33 @@ class LocationSharing extends ChangeNotifier {
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever ||
         permission == LocationPermission.unableToDetermine) {
-      return _update('Concede el permiso de ubicación desde Android.');
+      return _update(
+        'Permite el acceso a tu ubicación en los ajustes del teléfono.',
+      );
     }
     _delivery = delivery;
     _subscription =
         Geolocator.getPositionStream(
-          locationSettings: AndroidSettings(
-            accuracy: LocationAccuracy.high,
-            intervalDuration: const Duration(seconds: 7),
-            foregroundNotificationConfig: const ForegroundNotificationConfig(
-              notificationTitle: 'Tetsu Delivery',
-              notificationText:
-                  'Compartiendo ubicación durante la entrega activa',
-              notificationChannelName: 'Ubicación de entrega',
-              enableWakeLock: false,
-            ),
-          ),
+          locationSettings: defaultTargetPlatform == TargetPlatform.iOS
+              ? AppleSettings(
+                  accuracy: LocationAccuracy.high,
+                  activityType: ActivityType.automotiveNavigation,
+                  distanceFilter: 10,
+                  allowBackgroundLocationUpdates: false,
+                  showBackgroundLocationIndicator: false,
+                )
+              : AndroidSettings(
+                  accuracy: LocationAccuracy.high,
+                  intervalDuration: const Duration(seconds: 7),
+                  foregroundNotificationConfig:
+                      const ForegroundNotificationConfig(
+                        notificationTitle: 'Tetsu Delivery',
+                        notificationText:
+                            'Compartiendo ubicación durante la entrega activa',
+                        notificationChannelName: 'Ubicación de entrega',
+                        enableWakeLock: false,
+                      ),
+                ),
         ).listen(
           (position) => unawaited(_send(position)),
           onError: (Object _) {

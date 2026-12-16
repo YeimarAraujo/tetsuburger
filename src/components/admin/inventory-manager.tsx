@@ -1,5 +1,8 @@
 ﻿"use client";
 
+import { PurchaseCategory } from "./purchase-category";
+import { categoryLabel } from "@/features/finance/purchases";
+
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Loader2, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
@@ -24,6 +27,7 @@ function normalize(text: string): string {
 
 export interface ItemRow {
   id: string;
+  purchase_category: string | null;
   name: string;
   unit: string;
   current_stock: number;
@@ -97,6 +101,7 @@ export function InventoryManager({
 
     const fd = new FormData(e.currentTarget);
     const payload = {
+      purchase_category: String(fd.get("purchase_category") ?? "") || null,
       name: String(fd.get("name") ?? ""),
       unit: String(fd.get("unit") ?? "unidad"),
       current_stock: String(fd.get("current_stock") ?? "0"),
@@ -220,7 +225,7 @@ export function InventoryManager({
                     {item.name}
                   </p>
                   <p className="truncate text-[11px] text-muted-foreground">
-                    {item.unit}
+                    {item.unit} · {categoryLabel(item.purchase_category)}
                     {item.barcode ? <span className="font-mono"> · {item.barcode}</span> : null}
                   </p>
                 </div>
@@ -323,6 +328,7 @@ export function InventoryManager({
               <Label>Nombre *</Label>
               <Input name="name" defaultValue={editing?.name ?? ""} required placeholder="Ej: Carne molida" />
             </div>
+            <PurchaseCategory value={editing?.purchase_category} />
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Unidad</Label>

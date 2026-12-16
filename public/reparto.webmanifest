@@ -1,0 +1,22 @@
+{
+  "id": "/reparto",
+  "name": "Tetsu Delivery",
+  "short_name": "Tetsu Delivery",
+  "start_url": "/reparto",
+  "scope": "/reparto",
+  "display": "standalone",
+  "background_color": "#fffaf4",
+  "theme_color": "#17251f",
+  "icons": [
+    {
+      "src": "/reparto-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/reparto-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

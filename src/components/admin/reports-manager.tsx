@@ -1,5 +1,7 @@
 "use client";
 
+import { percent } from "@/lib/restaurant-metrics";
+
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -277,6 +279,7 @@ function SalesTab({ report, previous, filters }: { report: SalesReport; previous
         <KpiCard
           icon={ShoppingCart}
           label="Ventas (productos, sin domicilios)"
+          advice={t.sales < p.sales ? "Separa la caída en número de pedidos y ticket medio." : "Comprueba si la ganancia bruta creció junto con las ventas."}
           value={formatCOP(t.sales)}
           caption={<Delta current={t.sales} previous={p.sales} />}
           help={{
@@ -287,6 +290,7 @@ function SalesTab({ report, previous, filters }: { report: SalesReport; previous
         <KpiCard
           icon={ReceiptText}
           label="Pedidos entregados"
+          advice="Ajusta los turnos a las franjas con más entregas y controla las demoras."
           value={t.orders}
           caption={<Delta current={t.orders} previous={p.orders} />}
         />
@@ -304,6 +308,7 @@ function SalesTab({ report, previous, filters }: { report: SalesReport; previous
         <KpiCard
           icon={Wallet}
           label="Ganancia bruta"
+          advice="Revisa qué productos aportan más pesos por unidad en Rentabilidad."
           value={formatCOP(profit)}
           caption={
             <span>
@@ -318,6 +323,8 @@ function SalesTab({ report, previous, filters }: { report: SalesReport; previous
         <KpiCard
           icon={Flame}
           label="Unidades vendidas"
+          ratio={p.units > 0 ? percent(t.units - p.units, p.units) + " frente al período anterior" : undefined}
+          advice="Usa el volumen por producto para planear la preparación de cocina."
           value={t.units}
           caption={`🍔 ${t.hamburguesas} · 🌭 ${t.perros} · todas las unidades de producto`}
           help={{
@@ -328,6 +335,8 @@ function SalesTab({ report, previous, filters }: { report: SalesReport; previous
           <KpiCard
             icon={TrendingDown}
             label="Ajustes del valor final"
+            ratio={percent(t.adjustments, t.gross) + " del subtotal"}
+            advice="Evalúa los descuentos por su efecto sobre el aporte total."
             value={formatCOP(t.adjustments)}
             caption="Descuentos o cambios de total aplicados en el tablero"
           />

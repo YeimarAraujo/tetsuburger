@@ -1,5 +1,19 @@
 # Configuración móvil local
 
+## APK de reparto para teléfonos Android
+
+La compilación de reparto conecta con el servidor HTTPS de Tetsu Burger. La navegación externa con [Waze](https://developers.google.com/waze/deeplinks) y [Google Maps URLs](https://developers.google.com/maps/documentation/urls/quick-reference) está disponible sin claves de mapas. El selector Android emplea el esquema geo. Revisa la dirección de recogida en la configuración si cambia la sede.
+
+Desde la carpeta tetsu_delivery, con las dependencias y el archivo de configuración local de Supabase de producción preparados, ejecuta lo siguiente.
+
+```powershell
+flutter build apk --release --no-pub --dart-define-from-file=dart-defines.local.json --dart-define=APP_ENV=production --dart-define=TETSU_API_BASE_URL=https://tetsuburger.vercel.app
+```
+
+Usa únicamente una clave publicable de Supabase. Guarda una copia privada y cifrada de android/key.properties y del archivo de firma indicado allí. Conserva esa firma para todas las actualizaciones y aumenta el código de versión. Distribuye solo el APK firmado.
+
+Mantén DELIVERY_EMBEDDED_MAPS desactivado para la navegación externa. Una futura integración de Google Maps en la pantalla requiere la clave Android, la configuración de rutas del servidor y los puntos de origen y destino. Para explorar mapas internos alternativos revisa las [condiciones y atribuciones de Geoapify](https://www.geoapify.com/get-started-with-maps-api/). Esta versión no envía solicitudes a Geoapify.
+
 Se requiere Flutter 3.44 con Dart 3.12, Android SDK y un emulador o teléfono autorizado. El proyecto admite Android 7 o superior y fija un mínimo de API 24.
 
 ```powershell

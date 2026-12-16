@@ -20,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import { menuInsights, monthlyBreakEven, percent } from "@/lib/restaurant-metrics";
 import { formatCOP } from "@/lib/format";
 import {
   breakEvenPrice,
@@ -158,6 +159,7 @@ export function RentabilidadManager({
       .sort((a, b) => b.sold30 - a.sold30 || a.name.localeCompare(b.name));
   }, [products, input]);
 
+  const insights = useMemo(() => menuInsights(rows), [rows]);
   const sortedAddons = useMemo(
     () => [...addons].sort((a, b) => b.sold30 - a.sold30 || a.name.localeCompare(b.name)),
     [addons]
@@ -188,6 +190,7 @@ export function RentabilidadManager({
   );
   const grossReal = real ? real.sales30 - real.cost30 : 0;
   const commissionsReal = real ? real.sales30 * input.comisionPct + real.orders30 * input.comisionFija : 0;
+  const equilibrium = real ? monthlyBreakEven(real.sales30, real.cost30 + commissionsReal, fijosTotales, real.orders30) : null;
   const simulated = grossReal - commissionsReal - fijosTotales;
   const netReal = grossReal - (real?.expenses30 ?? 0);
 
@@ -340,6 +343,8 @@ export function RentabilidadManager({
             <KpiCard
               icon={Building2}
               label="Costos fijos/mes"
+              ratio={percent(fijosTotales, ventasMes) + " de ventas de referencia"}
+              advice="Incluye pagos recurrentes y evita duplicar la nómina."
               value={formatCOP(fijosTotales)}
               help={{
                 what: "Lo que pagas cada mes vendas o no: nómina, arriendo, servicios y otros.",
@@ -354,7 +359,7 @@ export function RentabilidadManager({
               help={{
                 what: "Qué parte de cada peso vendido se necesita para cubrir los costos fijos.",
                 formula: "costos fijos ÷ ventas del mes",
-                suggestion: "Si pasa de ~35%, tus fijos son altos para lo que vendes: sube ventas o baja fijos.",
+                suggestion: "Valida los fijos con las facturas del mes y revisa cuánto aporta cada pedido para cubrirlos.",
               }}
             />
             {real ? (
@@ -363,6 +368,8 @@ export function RentabilidadManager({
                 tileClassName={netReal >= 0 ? "bg-emerald-500/10" : "bg-red-500/10"}
                 iconClassName={netReal >= 0 ? "text-emerald-600" : "text-red-600"}
                 label="Utilidad operativa registrada (30 días)"
+                ratio={percent(netReal, real.sales30) + " de las ventas"}
+                advice={netReal < 0 ? "Revisa primero los productos con aporte negativo y los gastos extraordinarios." : "Verifica las facturas pendientes y compara con el flujo de caja."}
                 value={formatCOP(netReal)}
                 valueClassName={netReal >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}
                 caption={`Ganancia bruta ${formatCOP(grossReal)} − gastos ${formatCOP(real.expenses30)}`}
@@ -376,6 +383,7 @@ export function RentabilidadManager({
             <KpiCard
               icon={TrendingUp}
               label="Si aplicas los precios sugeridos"
+              ratio={percent(impactIfApplied, rows.reduce((s, p) => s + (p.sugg > 0 ? p.price * p.sold30 : 0), 0)) + " sobre productos con sugerencia"}
               value={`${impactIfApplied >= 0 ? "+" : ""}${formatCOP(impactIfApplied)}`}
               caption="al mes, con las mismas unidades de los últimos 30 días"
               help={{
@@ -388,12 +396,42 @@ export function RentabilidadManager({
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Punto de equilibrio mensual · Simulación</CardTitle>
+          <CardDescription>Usa la mezcla y el ticket de los últimos 30 días. Considera variables el costo vendido y las comisiones configuradas por pedido. Trata la nómina configurada como fija.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {real && equilibrium ? <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                ["Ventas necesarias", formatCOP(Math.ceil(equilibrium.target))],
+                ["Pedidos necesarios", equilibrium.orders.toLocaleString("es-CO")],
+                ["Margen de seguridad", percent(equilibrium.safety, real.sales30)],
+              ].map(([name, value]) => (
+                <div key={name} className="rounded-lg bg-muted/60 p-3">
+                  <p className="text-xs text-muted-foreground">{name}</p>
+                  <strong className="text-lg">{value}</strong>
+                </div>
+              ))}
+            </div>
+            <p>De cada venta queda {percent(equilibrium.contribution, real.sales30)} para cubrir fijos y generar utilidad.
+              {" "}{equilibrium.safety < 0
+                ? "Faltan " + formatCOP(Math.ceil(-equilibrium.safety)) + " en ventas. Revisa el aporte de los productos más vendidos."
+                : "Las ventas superan o igualan el equilibrio por " + formatCOP(equilibrium.safety) + ". Comprueba que incluiste todos los fijos."}</p>
+            <p className="text-xs text-muted-foreground">Equilibrio = fijos mensuales ÷ proporción de contribución. Resultado simulado con estos supuestos · {formatCOP(simulated)}. Los gastos registrados se muestran aparte.</p>
+          </> : <p>{!real || !real.orders30 || real.sales30 <= 0 ? "Se necesitan ventas entregadas para estimar el equilibrio." :
+            fijosTotales <= 0 ? "Completa los costos fijos mensuales para calcular la meta." :
+            "El costo variable alcanza o supera las ventas. Revisa recetas, precios y comisiones antes de buscar más pedidos."}</p>}
+        </CardContent>
+      </Card>
+
       {/* Productos */}
       <Card>
         <CardHeader>
           <CardTitle>Productos</CardTitle>
           <CardDescription>
-            Ordenados por lo que más se vendió en los últimos 30 días. El costo de los productos con receta se calcula solo.
+            Ordenados por lo que más se vendió en los últimos 30 días. La clasificación compara productos vendidos con precio y costo dentro de cada categoría. Usa precio y receta actuales, sin adicionales ni descuentos. Popularidad mínima del 70 % de la participación media y aporte por unidad comparado con la media ponderada.
           </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -414,11 +452,21 @@ export function RentabilidadManager({
               </thead>
               <tbody>
                 {productPages.visible.map((p) => {
+                  const insight = insights.get(p.id);
                   const losing = p.cost > 0 && p.be > 0 && p.price < p.be;
                   return (
                     <tr key={p.id} className="border-b last:border-0">
                       <td className="py-2 pr-2">
                         <p className="font-medium">{p.name}</p>
+                        {p.hasRecipe && p.cost > p.packaging_cost && p.price > 0 &&
+                          <p className="mt-1 text-xs">Ingredientes · {percent(p.cost - p.packaging_cost, p.price)} del precio</p>}
+                        {insight ? (
+                          <div className="mt-1 max-w-xs space-y-1 text-xs">
+                            <p className="font-medium">{insight.label} · {insight.share} de las unidades de su categoría</p>
+                            <p className="text-muted-foreground">Aporte {formatCOP(p.margin)} · Promedio {formatCOP(insight.average)}</p>
+                            <p>{insight.action}</p>
+                          </div>
+                        ) : <p className="text-xs text-muted-foreground">{!p.hasRecipe ? "Completa la ficha de receta." : "Faltan ventas o productos comparables."}</p>}
                         <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                           {p.category ? <span>{p.category}</span> : null}
                           {p.cost <= 0 ? (

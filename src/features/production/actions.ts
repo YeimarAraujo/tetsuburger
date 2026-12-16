@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { itemCategories } from "@/features/finance/purchases";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -11,6 +12,7 @@ export interface ActionResult {
 const purchaseSchema = z.object({
   record_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
   inventory_item_id: z.string().uuid().nullable().optional(),
+  purchase_category: z.enum(itemCategories).nullable().optional(),
   description: z.string().trim().min(2, "La descripción es obligatoria").max(200),
   quantity: z.coerce.number().positive("La cantidad debe ser mayor a 0"),
   unit: z.string().trim().max(30).default("unidad"),
@@ -23,6 +25,7 @@ const purchaseSchema = z.object({
 });
 
 const createItemSchema = z.object({
+  purchase_category: z.enum(itemCategories).nullable().optional(),
   name: z.string().trim().min(2, "El nombre es obligatorio").max(60),
   unit: z.string().trim().max(30).default("unidad"),
   barcode: z
@@ -47,6 +50,7 @@ export async function createProductionRecord(input: unknown): Promise<ActionResu
     .from("production_records")
     .insert({
       record_date: data.record_date,
+      purchase_category: data.inventory_item_id ? null : data.purchase_category,
       inventory_item_id: data.inventory_item_id ?? null,
       description: data.description,
       quantity: data.quantity,
@@ -111,6 +115,7 @@ export async function createProductionRecord(input: unknown): Promise<ActionResu
 
   revalidatePath("/admin/produccion");
   revalidatePath("/admin/inventario");
+  revalidatePath("/admin/finanzas");
   revalidatePath("/admin/caja");
   revalidatePath("/admin");
   return {};
@@ -127,6 +132,7 @@ export async function createItemFromPurchase(input: unknown): Promise<ActionResu
   const { data: item, error } = await supabase
     .from("inventory_items")
     .insert({
+      purchase_category: parsed.data.purchase_category,
       name: parsed.data.name,
       unit: parsed.data.unit,
       current_stock: 0,
@@ -143,5 +149,6 @@ export async function createItemFromPurchase(input: unknown): Promise<ActionResu
 
   revalidatePath("/admin/produccion");
   revalidatePath("/admin/inventario");
+  revalidatePath("/admin/finanzas");
   return { id: item.id };
 }

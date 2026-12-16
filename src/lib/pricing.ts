@@ -1,5 +1,4 @@
-// Meta de food cost: el costo de la materia prima de un producto no debería
-// superar el 30% de su precio de venta (estándar del sector gastronómico).
+// Referencia del simulador básico. Ajustar al presupuesto y la mezcla de productos.
 export const TARGET_FOOD_COST = 0.3;
 
 // Precio sugerido = costo / 0.30, redondeado a los $100 para precios limpios.

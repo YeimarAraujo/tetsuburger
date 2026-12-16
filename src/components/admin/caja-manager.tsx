@@ -1,5 +1,7 @@
 "use client";
 
+import { percent } from "@/lib/restaurant-metrics";
+
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, CircleDollarSign, Coins, CreditCard, Landmark, Loader2, PiggyBank, Plus, Scale, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
@@ -401,7 +403,8 @@ export function CajaManager({
           label="Saldo total"
           value={formatPaymentCOP(saldoTotal)}
           valueClassName={saldoTotal >= 0 ? "text-emerald-600" : "text-red-600"}
-          caption="Base de Compras + Base de Ganancia"
+          ratio={percent(saldos.COMPRAS.total, saldoTotal) + " en compras"}
+          advice="Concilia efectivo y bancos por separado antes de registrar ajustes."
           help={{
             what: "El saldo general de la caja: lo que hay en las dos bases juntas (efectivo y transferencias).",
             formula: "Saldo Base de Compras + Saldo Base de Ganancia",
@@ -412,6 +415,8 @@ export function CajaManager({
           tileClassName="bg-emerald-500/10"
           iconClassName="text-emerald-600"
           label="Ingresos del período"
+          ratio={percent(reales.filter(r => r.tipo.startsWith("VENTA_") && r.amount > 0).reduce((s,r) => s + r.amount, 0), ingresos) + " por ventas"}
+          advice="Separa los aportes de socios de los cobros de clientes."
           value={formatPaymentCOP(ingresos)}
           valueClassName="text-emerald-600"
           caption={`${reales.length} movimientos`}
@@ -425,6 +430,8 @@ export function CajaManager({
           tileClassName="bg-red-500/10"
           iconClassName="text-red-600"
           label="Egresos del período"
+          ratio={percent(-egresos, ingresos) + " de las entradas"}
+          advice="Revisa los retiros y las compras de mayor valor contra los comprobantes."
           value={formatPaymentCOP(-egresos)}
           valueClassName="text-red-600"
           caption="Compras, gastos y retiros"
@@ -438,6 +445,8 @@ export function CajaManager({
           tileClassName="bg-blue-500/10"
           iconClassName="text-blue-600"
           label="Neto del período"
+          ratio={percent(ingresos + egresos, ingresos) + " de las entradas"}
+          advice={ingresos + egresos < 0 ? "Salió más dinero del que entró. Revisa el calendario de pagos." : "Protege el dinero para las próximas compras y obligaciones."}
           value={formatPaymentCOP(ingresos + egresos)}
           valueClassName={ingresos + egresos >= 0 ? "text-blue-600" : "text-red-600"}
           caption={`${from} → ${to}`}

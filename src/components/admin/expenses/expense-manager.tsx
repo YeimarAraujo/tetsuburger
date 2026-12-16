@@ -1,5 +1,7 @@
 "use client";
 
+import { percent } from "@/lib/restaurant-metrics";
+
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Calculator, Download, ListChecks, Loader2, Pencil, Plus, ReceiptText, Users, X, Zap } from "lucide-react";
@@ -231,6 +233,8 @@ export function ExpenseManager({
           tileClassName="bg-red-500/10"
           iconClassName="text-red-600"
           label="Total del período"
+          ratio={byCategory.length ? byCategory[0][0] + " · " + percent(byCategory[0][1], total) : undefined}
+          advice="Revisa primero la categoría de mayor gasto y busca registros duplicados."
           value={formatCOP(total)}
           valueClassName="text-destructive"
           help={{
@@ -241,6 +245,8 @@ export function ExpenseManager({
         <KpiCard
           icon={ListChecks}
           label="Registros"
+          ratio={percent(rows.filter(r => !!r.category_name).length, rows.length) + " clasificados"}
+          advice="Clasifica los gastos para identificar nómina y evitar contar dos veces los empaques."
           value={rows.length}
           help={{
             what: "Número de gastos registrados en el período filtrado.",
@@ -249,6 +255,7 @@ export function ExpenseManager({
         <KpiCard
           icon={Calculator}
           label="Promedio por registro"
+          advice="Comprueba los importes atípicos dentro de cada categoría."
           value={formatCOP(rows.length > 0 ? Math.round(total / rows.length) : 0)}
           help={{
             what: "Cuánto sale en promedio cada registro de gasto dentro del período.",
