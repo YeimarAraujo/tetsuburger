@@ -113,10 +113,21 @@ export async function findInventoryItemByBarcode(
   const { data } = await supabase
     .from("inventory_items")
     .select("id, name, cost")
+    .eq("is_active",true)
     .eq("barcode", code)
     .maybeSingle();
 
   return data ?? null;
+}
+
+export async function changeInventoryVisibility(ids:string[],active:boolean):Promise<ActionResult>{
+  const checked=z.array(z.uuid()).min(1).max(100).safeParse(ids);
+  if(!checked.success||typeof active!=="boolean")return {error:"Revisa los insumos seleccionados."};
+  const db=await createClient();
+  const {error}=await db.rpc("set_inventory_visibility",{ids:checked.data,make_active:active});
+  if(error)return {error:error.code==="P0001"?error.message:"No se pudo actualizar la selección."};
+  revalidatePath("/admin","layout");
+  return {};
 }
 
 export async function registerMovement(input: unknown): Promise<ActionResult> {
@@ -151,6 +162,7 @@ const countSchema = z.object({
       quantity: z.number().min(0).max(999999999.999),
       expected: z.number(),
       version: z.string().min(1),
+      pack_revision: z.uuid().optional(),
     }),
   ),
 });

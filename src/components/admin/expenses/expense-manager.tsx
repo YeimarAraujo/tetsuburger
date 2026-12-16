@@ -469,7 +469,7 @@ export function ExpenseManager({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="GANANCIA">Base de Ganancia</SelectItem>
+                  <SelectItem value="GANANCIA">Base Operativa</SelectItem>
                   <SelectItem value="COMPRAS">Base de Compras</SelectItem>
                 </SelectContent>
               </Select>

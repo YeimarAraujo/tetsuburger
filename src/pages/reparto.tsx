@@ -1,3 +1,6 @@
+import { StreetMap } from "@/components/street-map";
+import type { DeliveryPoint } from "@/components/delivery-point-map";
+import { Bike, Route, History as Clock, UserRound } from "lucide-react";
 import Head from "next/head";
 import Image from "next/image";
 import { useEffect, useState, useRef, useCallback } from "react";
@@ -12,7 +15,9 @@ const auth = createClient(
       fetch: (input, init) => {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 15000);
-        return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timeout));
+        return fetch(input, { ...init, signal: controller.signal }).finally(
+          () => clearTimeout(timeout),
+        );
       },
     },
     auth: { storageKey: "tetsu-reparto", detectSessionInUrl: false },
@@ -33,6 +38,7 @@ type Job = {
   payment_method?: string;
   cash_to_collect?: number | null;
   delivered_at?: string;
+  pending_cash?: boolean;
 };
 const money = (n: number) => "$ " + n.toLocaleString("es-CO");
 
@@ -141,6 +147,198 @@ function Tracking({ job, token }: { job: Job; token: string }) {
   );
 }
 
+function RideMap({ job, token }: { job: Job; token: string }) {
+  type Route = {
+    pickupAddress: string;
+    origin?: DeliveryPoint;
+    destination?: DeliveryPoint;
+    navigationUrl?: string;
+    warning?: string;
+    distanceMeters?: number;
+    durationSeconds?: number;
+    path?: [number, number][];
+    provider?: string;
+  };
+  const [route, setRoute] = useState<Route>();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const endpoint = "deliveries/" + job.id + "/route";
+  useEffect(() => {
+    let live = true;
+    api<Route>(token, endpoint)
+      .then((r) => {
+        if (live) setRoute(r);
+      })
+      .catch(() => {
+        if (live) setNote("Revisa la conexión para cargar el mapa.");
+      });
+    return () => {
+      live = false;
+    };
+  }, [endpoint, token]);
+  const dest = route?.destination;
+  const address = encodeURIComponent(job.address + ", Valledupar, Colombia");
+  return (
+    <>
+      {route?.pickupAddress && <small>Recogida · {route.pickupAddress}</small>}
+      {dest && (
+        <>
+          <StreetMap point={dest} center={route?.origin} path={route?.path} />
+          {route?.path && (
+            <strong>
+              {((route.distanceMeters ?? 0) / 1000).toFixed(1)} km ·{" "}
+              {Math.ceil((route.durationSeconds ?? 0) / 60)} min ·{" "}
+              {route.provider}
+            </strong>
+          )}
+          <small>
+            El cálculo comparte solo las coordenadas con el servicio de rutas.
+          </small>
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (!navigator.geolocation) {
+                setNote("GPS no disponible");
+                return;
+              }
+              setBusy(true);
+              setNote("");
+              navigator.geolocation.getCurrentPosition(
+                async (p) => {
+                  try {
+                    setRoute(
+                      await api<Route>(token, endpoint, {
+                        latitude: p.coords.latitude,
+                        longitude: p.coords.longitude,
+                      }),
+                    );
+                  } catch {
+                    setNote(
+                      "No se pudo calcular el recorrido. Usa el navegador.",
+                    );
+                  } finally {
+                    setBusy(false);
+                  }
+                },
+                () => {
+                  setBusy(false);
+                  setNote("Permite el GPS para calcular el recorrido.");
+                },
+                { enableHighAccuracy: true, timeout: 10000 },
+              );
+            }}
+          >
+            {busy ? "Calculando…" : "Trazar desde mi GPS"}
+          </button>
+        </>
+      )}
+      <small role="status">{note || route?.warning}</small>
+      <div className={styles.actions}>
+        <a
+          href={
+            route?.navigationUrl ||
+            "https://www.google.com/maps/dir/?api=1&destination=" + address
+          }
+        >
+          Google Maps ↗
+        </a>
+        <a
+          href={
+            "https://maps.apple.com/?dirflg=d&daddr=" +
+            (dest ? dest.latitude + "," + dest.longitude : address)
+          }
+        >
+          Apple Maps ↗
+        </a>
+      </div>
+    </>
+  );
+}
+function History({ token }: { token: string }) {
+  const [jobs, setJobs] = useState<Job[]>();
+  const [query, setQuery] = useState("");
+  const [day, setDay] = useState("");
+  const [error, setError] = useState(false);
+  const [tick, reload] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api<Job[]>(token, "deliveries/history")
+      .then((rows) => {
+        if (live) {
+          setJobs(rows);
+          setError(false);
+        }
+      })
+      .catch(() => {
+        if (live) setError(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [token, tick]);
+  const filtered = jobs?.filter(
+    (j) =>
+      (!day ||
+        (j.delivered_at &&
+          new Date(j.delivered_at).toLocaleDateString("sv-SE", {
+            timeZone: "America/Bogota",
+          }) === day)) &&
+      ("#" + j.order_number + " " + (j.neighborhood || ""))
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+  return (
+    <section>
+      <small>ÚLTIMAS 50 ENTREGAS</small>
+      <h2>Historial</h2>
+      <input
+        type="search"
+        placeholder="Número o barrio"
+        aria-label="Buscar pedido"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <input
+        type="date"
+        aria-label="Día de entrega"
+        value={day}
+        onChange={(e) => setDay(e.target.value)}
+      />
+      {error ? (
+        <p role="alert">No pudimos actualizar el historial.</p>
+      ) : !filtered ? (
+        <p>Consultando…</p>
+      ) : (
+        <>
+          <strong>
+            {filtered.length} entregas ·{" "}
+            {money(filtered.reduce((sum, j) => sum + j.rate, 0))} en tarifas
+          </strong>
+          {filtered.map((j) => (
+            <article className={styles.entry} key={j.id}>
+              <b>
+                #{j.order_number} · {j.neighborhood || "Domicilio"}
+              </b>
+              <small>
+                {j.delivered_at &&
+                  new Date(j.delivered_at).toLocaleString("es-CO", {
+                    timeZone: "America/Bogota",
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}{" "}
+                · {j.payment_method}
+              </small>
+              {money(j.rate)} ·{" "}
+              {j.pending_cash ? "Pendiente de caja" : "Entregado"}
+            </article>
+          ))}
+        </>
+      )}
+      <button onClick={() => reload(tick + 1)}>Actualizar historial</button>
+    </section>
+  );
+}
+
 function Shift({ session }: { session: Session }) {
   const token = session.access_token;
   const [view, setView] = useState<{
@@ -148,7 +346,7 @@ function Shift({ session }: { session: Session }) {
     active: Job | null;
     jobs: Job[];
   }>();
-  const [history, setHistory] = useState<Job[]>();
+  const [tab, setTab] = useState(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -167,10 +365,11 @@ function Shift({ session }: { session: Session }) {
             : await api<Job[]>(token, "offers");
         setView({ driver, active, jobs });
         setMessage("");
-        if (action) setHistory(undefined);
+        if (action?.endsWith("/accept")) setTab(1);
+        if (action?.endsWith("/complete")) setTab(2);
       } catch (e) {
         setView(undefined);
-        setHistory(undefined);
+
         setMessage(
           (action ? "Actualiza el turno para comprobar el cambio. " : "") +
             (e instanceof Error && e.name === "Error"
@@ -200,154 +399,179 @@ function Shift({ session }: { session: Session }) {
   const active = view?.active;
   return (
     <>
-      <section>
-        <small>MI TURNO</small>
-        <h1>{view?.driver.name || "Reparto"}</h1>
-        {view && (
-          <>
-            <p>
-              {view.driver.dispatch_enabled
-                ? view.driver.available
-                  ? "Disponible para pedidos"
-                  : "Fuera de turno"
-                : "Despacho pausado"}
-            </p>
-            <button
-              disabled={
-                busy ||
-                (!view.driver.dispatch_enabled && !view.driver.available)
-              }
-              onClick={() =>
-                refresh("availability", { available: !view.driver.available })
-              }
-            >
-              {view.driver.available
-                ? "Salir del turno"
-                : "Activar disponibilidad"}
-            </button>
-          </>
-        )}
-        {message && <p role="alert">{message}</p>}
-        <button disabled={busy} onClick={() => refresh()}>
-          {busy ? "Consultando…" : message ? "Reintentar" : "Actualizar turno"}
-        </button>
-      </section>
+      <nav className={styles.tabs} aria-label="Reparto">
+        {(
+          [
+            ["Pedidos", Bike],
+            ["Mi ruta", Route],
+            ["Historial", Clock],
+            ["Perfil", UserRound],
+          ] as const
+        ).map(([label, Icon], i) => (
+          <button
+            key={label}
+            aria-pressed={tab === i}
+            onClick={() => setTab(i)}
+          >
+            <Icon size={20} />
+            {label}
+          </button>
+        ))}
+      </nav>
+      {message && (
+        <section>
+          <p role="alert">{message}</p>
+          <button onClick={() => refresh()}>Reintentar</button>
+        </section>
+      )}
+      {!view && !message && <section>Consultando turno…</section>}
       {view && (
         <>
-          <h2>{active ? "Entrega asignada" : "Pedidos disponibles"}</h2>
-          {!active && !view.jobs.length && (
-            <p>
-              {view.driver.available
-                ? "No hay ofertas por ahora."
-                : "Activa tu disponibilidad para recibir pedidos."}
-            </p>
-          )}
-          {(active ? [active] : view.jobs).map((job) => (
-            <section key={job.id}>
+          {(tab === 0 || tab === 3) && (
+            <section>
               <small>
-                PEDIDO #{job.order_number} · {money(job.rate)}
+                {view.driver.dispatch_enabled
+                  ? view.driver.available
+                    ? "● DISPONIBLE"
+                    : "FUERA DE TURNO"
+                  : "DESPACHO PAUSADO"}
               </small>
-              <h2>{job.neighborhood || "Barrio por confirmar"}</h2>
-              {!active ? (
+              <h1>{view.driver.name}</h1>
+              <div className={styles.actions}>
                 <button
-                  disabled={busy}
+                  disabled={
+                    busy ||
+                    (!view.driver.dispatch_enabled && !view.driver.available)
+                  }
                   onClick={() =>
-                    refresh("deliveries/" + job.id + "/accept", {
-                      version: job.version,
+                    refresh("availability", {
+                      available: !view.driver.available,
                     })
                   }
                 >
-                  Aceptar pedido
+                  {view.driver.available ? "Salir del turno" : "Activar turno"}
                 </button>
-              ) : (
-                <>
-                  <strong>{job.customer_name}</strong>
-                  <p>{job.address}</p>
-                  <p>
-                    {job.payment_method} ·{" "}
-                    {job.cash_to_collect == null
-                      ? "Consultar cobro en caja"
-                      : "Cobrar " + money(job.cash_to_collect)}
-                  </p>
-                  {job.customer_phone && (
-                    <a
-                      href={"tel:" + job.customer_phone.replace(/[^+0-9]/g, "")}
-                    >
-                      Llamar al cliente
-                    </a>
-                  )}
-                  {job.address && (
-                    <a
-                      href={
-                        "https://maps.apple.com/?dirflg=d&daddr=" +
-                        encodeURIComponent(
-                          job.address + ", Valledupar, Colombia",
-                        )
-                      }
-                    >
-                      Ruta en Apple Maps ↗
-                    </a>
-                  )}
-                  {job.order_status === "EN_CAMINO" ? (
-                    <>
-                      <Tracking job={job} token={token} />
-                      {job.payment_method === "TRANSFERENCIA" ? (
-                        <button
-                          disabled={busy}
-                          onClick={() => {
-                            if (confirm("¿Ya entregaste el pedido al cliente?"))
-                              void refresh(
-                                "deliveries/" + job.id + "/complete",
-                                { version: job.version },
-                              );
-                          }}
-                        >
-                          Confirmar entrega
-                        </button>
-                      ) : (
-                        <p>El negocio confirma el cierre en caja.</p>
-                      )}
-                    </>
-                  ) : (
-                    <p>Esperando salida del pedido.</p>
-                  )}
-                </>
+                <button disabled={busy} onClick={() => refresh()}>
+                  Actualizar
+                </button>
+              </div>
+              {tab === 3 && (
+                <button onClick={() => auth.signOut({ scope: "local" })}>
+                  Cerrar sesión
+                </button>
               )}
             </section>
-          ))}
-          <button
-            disabled={busy}
-            onClick={async () => {
-              if (history) return setHistory(undefined);
-              try {
-                setHistory(await api<Job[]>(token, "deliveries/history"));
-              } catch {
-                setMessage("No se pudo consultar el historial.");
-              }
-            }}
-          >
-            {history ? "Ocultar historial" : "Historial de entregas"}
-          </button>
-          {history && (
-            <section>
-              {history.length
-                ? history.map((j) => (
-                    <p key={j.id}>
-                      #{j.order_number} · {j.neighborhood} · {money(j.rate)}
+          )}
+          {tab === 0 && (
+            <>
+              {active ? (
+                <section>
+                  <small>EN TU TURNO</small>
+                  <h2>Pedido #{active.order_number}</h2>
+                  <button onClick={() => setTab(1)}>Ver mi ruta</button>
+                </section>
+              ) : (
+                <>
+                  <h2>Disponibles · {view.jobs.length}</h2>
+                  {!view.jobs.length && (
+                    <p>
+                      {view.driver.available
+                        ? "Sin ofertas por ahora. Actualizamos cada 20 segundos."
+                        : "Activa tu turno para recibir pedidos."}
                     </p>
-                  ))
-                : "Aún no hay entregas."}
+                  )}
+                  {view.jobs.map((j) => (
+                    <section key={j.id}>
+                      <small>PEDIDO #{j.order_number}</small>
+                      <h2>{j.neighborhood || "Barrio por confirmar"}</h2>
+                      <strong>Tarifa · {money(j.rate)}</strong>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          refresh("deliveries/" + j.id + "/accept", {
+                            version: j.version,
+                          })
+                        }
+                      >
+                        Lo llevo yo
+                      </button>
+                    </section>
+                  ))}
+                </>
+              )}
+            </>
+          )}
+          {tab === 1 && !active && (
+            <section>
+              <h2>Sin pedido asignado</h2>
+              <button onClick={() => setTab(0)}>Ver pedidos</button>
             </section>
           )}
+          {active && (
+            <section hidden={tab !== 1} key={active.id}>
+              <small>
+                #{active.order_number} ·{" "}
+                {active.order_status === "EN_CAMINO"
+                  ? "EN CAMINO"
+                  : "ESPERANDO SALIDA"}{" "}
+                · {money(active.rate)}
+              </small>
+              <h2>{active.address}</h2>
+              <b>{active.customer_name}</b>
+              <p>
+                {active.payment_method} ·{" "}
+                {active.cash_to_collect == null
+                  ? "Verifica el cobro en caja"
+                  : active.cash_to_collect
+                    ? "Cobrar " + money(active.cash_to_collect)
+                    : "Sin cobro en efectivo"}
+              </p>
+              {active.customer_phone && (
+                <a
+                  href={"tel:" + active.customer_phone.replace(/[^+0-9]/g, "")}
+                >
+                  Llamar al cliente
+                </a>
+              )}
+              <RideMap job={active} token={token} />
+              {active.order_status === "EN_CAMINO" ? (
+                <>
+                  <button
+                    className={styles.done}
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "¿Entregaste el pedido #" +
+                            active.order_number +
+                            " al cliente?" +
+                            (active.payment_method === "TRANSFERENCIA"
+                              ? ""
+                              : " El recaudo quedará pendiente de confirmación en caja."),
+                        )
+                      )
+                        void refresh("deliveries/" + active.id + "/complete", {
+                          version: active.version,
+                        });
+                    }}
+                  >
+                    Pedido entregado
+                  </button>
+                  <Tracking job={active} token={token} />
+                </>
+              ) : (
+                <p>
+                  El negocio debe marcar la salida para habilitar la entrega.
+                </p>
+              )}
+            </section>
+          )}
+          {tab === 2 && <History token={token} />}
         </>
       )}
-      <button onClick={() => auth.signOut({ scope: "local" })}>
-        Cerrar sesión
-      </button>
     </>
   );
 }
-
 export default function Reparto() {
   const [session, setSession] = useState<Session | null>(null);
   const [busy, setBusy] = useState(false);

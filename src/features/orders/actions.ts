@@ -29,6 +29,7 @@ export interface PlaceOrderResult {
 }
 
 const customerSchema = z.object({
+  delivery_pin:z.object({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180)}).optional(),
   checkout_attempt: z.string().uuid().optional(),
   delivery_quote: z.string().uuid().optional(),
   customer_name: z.string().trim().min(NAME_MIN, CHECKOUT_MESSAGES.name).max(80),
@@ -199,6 +200,12 @@ export async function placeOrder(
     return { error: persisted.error ?? "No se pudo registrar el pedido" };
   }
 
+  if(isDelivery&&customer.delivery_pin&&persisted.orderId){
+    try {
+      const {error}=await supabase.from("delivery_pins").insert({order_id:persisted.orderId,...customer.delivery_pin});
+      if(error&&error.code!=="23505")console.error("No se guardó el punto de entrega",error.code);
+    }catch{console.error("Punto de entrega no disponible")}
+  }
   const waNumber = String(settings.whatsapp_number ?? "").replace(/[^0-9]/g, "");
   if (!waNumber) {
     return {

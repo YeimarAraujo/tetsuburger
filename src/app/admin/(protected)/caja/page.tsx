@@ -1,3 +1,5 @@
+import {bogotaToday} from "@/lib/bogota";
+import {getLiquidity} from "@/features/finance/queries";
 import { createClient } from "@/lib/supabase/server";
 import { CajaManager, type CajaRow } from "@/components/admin/caja-manager";
 import { PageHeader } from "@/components/admin/page-header";
@@ -31,6 +33,8 @@ export default async function CajaPage() {
   rows.sort((a, b) => b.movement_date.localeCompare(a.movement_date) ||
     b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
 
+  const today=bogotaToday();
+  const flow=await getLiquidity(today,today,today,rows);
   const { data: socios, error: sociosError } = await supabase.from("caja_socios")
     .select("id, nombre").eq("activo", true).order("nombre");
   if (sociosError) throw new Error("No se pudo cargar el directorio de socios.");
@@ -58,7 +62,7 @@ export default async function CajaPage() {
         description=" "
       />
 
-      <CajaManager rows={rows} socios={socios} socioMovs={socioMovs} />
+      <CajaManager flow={flow} rows={rows} socios={socios} socioMovs={socioMovs} />
     </div>
   );
 }

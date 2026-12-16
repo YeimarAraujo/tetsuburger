@@ -11,7 +11,7 @@
   max-width: 460px;
   margin: auto;
   padding: calc(28px + env(safe-area-inset-top)) 20px
-    calc(40px + env(safe-area-inset-bottom));
+    calc(110px + env(safe-area-inset-bottom));
 }
 .shell header {
   display: flex;
@@ -75,6 +75,66 @@
 }
 .shell [role="alert"] {
   color: #a32814;
+}
+.tabs {
+  position: fixed;
+  z-index: 10;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 510px);
+  display: flex;
+  background: white;
+  box-shadow: 0 -6px 24px #17251f14;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 22px 22px 0 0;
+}
+.shell .tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  background: none;
+  font-size: 12px;
+  margin: 5px;
+  padding: 11px 0;
+}
+.shell .tabs button[aria-pressed="true"],
+.shell section .done {
+  background: #f45b25;
+  color: white;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+}
+.entry {
+  border-top: 1px solid #dae1de;
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.shell :global(.leaflet-container) a {
+  display: inline;
+  width: auto;
+  background: none;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  color: #214981;
+  font: inherit;
+}
+.shell :global(.leaflet-control-zoom) a {
+  display: block;
+  width: 32px;
+  height: 32px;
+  line-height: 32px;
+  background: white;
+}
+.shell :global(.leaflet-container) img {
+  border-radius: 0;
+}
+.shell section[hidden] {
+  display: none;
 }
 .install {
   color: #47544d;

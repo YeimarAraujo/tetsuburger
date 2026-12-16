@@ -26,7 +26,9 @@ import { TablePagination, usePagination } from "@/components/admin/table-paginat
 import { conversion } from "@/features/inventory/control";
 import { UNITS } from "@/lib/units";
 
+import {packLabel,weighted,type PackProfile,type Receipt} from "@/features/inventory/packs";
 interface InventoryItem {
+  profile?:PackProfile;cost?:number;current_stock?:number;
   id: string;
   purchase_category: string | null;
   name: string;
@@ -35,6 +37,8 @@ interface InventoryItem {
 }
 
 interface ProdRow {
+  freight:number;
+  purchase_snapshot?:Receipt|null;
   id: string;
   record_date: string;
   description: string;
@@ -53,6 +57,15 @@ function bogotaToday(): string {
   }).format(new Date());
 }
 
+function PurchaseSnapshot({receipt:r}:{receipt?:Receipt|null}){
+if(!r)return null;
+const reference=r.previousPrice??r.previousCost;
+return <div className="mt-1 grid gap-1 text-xs font-normal">
+<span>{r.pack?packLabel(r.pack,r.stockUnit):"Entrada"} · +{r.entered} {r.stockUnit}</span>
+<span>Costo de inventario · $ {r.cost.toLocaleString("es-CO")}/{r.stockUnit}</span>
+{reference>0&&r.price>reference&&<span className="w-fit rounded-full bg-orange-100 px-2 py-1 font-medium text-orange-900">Precio +{((r.price/reference-1)*100).toLocaleString("es-CO",{maximumFractionDigits:1})}% vs. {r.previousPrice?"última compra":"costo anterior"}</span>}
+</div>
+}
 function DayPurchasesTable({ records }: { records: ProdRow[] }) {
   const pager = usePagination(records);
   return (
@@ -82,13 +95,14 @@ function DayPurchasesTable({ records }: { records: ProdRow[] }) {
                     <span className="text-muted-foreground">—</span>
                   )}
                 </td>
-                <td className="py-2 pr-3 font-medium">{r.description}<p className="text-xs text-muted-foreground">{categoryLabel(r.purchase_category)}</p></td>
+                <td className="py-2 pr-3 font-medium">{r.description}<p className="text-xs text-muted-foreground">{categoryLabel(r.purchase_category)}</p><PurchaseSnapshot receipt={r.purchase_snapshot}/></td>
                 <td className="py-2 pr-3 text-right">{r.quantity} {r.unit}</td>
                 <td className="py-2 pr-3 text-right text-muted-foreground">
                   {Number(r.unit_cost) > 0 ? formatCOP(Number(r.unit_cost)) : "—"}
                 </td>
                 <td className="py-2 pr-3 text-right font-semibold">
-                  {formatCOP(Number(r.total_cost))}
+                  {formatCOP(Number(r.total_cost)+r.freight)}
+                  {r.freight>0&&<p className="whitespace-nowrap text-xs font-normal text-muted-foreground">Incluye domicilio · {formatCOP(r.freight)}</p>}
                 </td>
                 <td className="hidden max-w-[180px] truncate py-2 text-muted-foreground md:table-cell">
                   {r.notes || "—"}
@@ -120,18 +134,28 @@ export function ProductionManager({
   const [quantity, setQuantity] = useState<string>("1");
   const [presentation,setPresentation]=useState("");
   const [pack,setPack]=useState("");
-  const [items, setItems] = useState<InventoryItem[]>(inventoryItems);
-  const stockUnit=items.find(i=>i.id===selectedItem)?.unit;
-  const purchaseUnit=presentation||stockUnit||"unidad";
-  const automatic=stockUnit?conversion(purchaseUnit,stockUnit):1;
+  const [added,setItems]=useState<InventoryItem[]>([]);
+  const items=[...inventoryItems,...added.filter(a=>!inventoryItems.some(i=>i.id===a.id))];
+  const item=items.find(i=>i.id===selectedItem);
+  const stockUnit=item?.unit;
+  const savedPack=item?.profile?.packs.find(p=>p.id===presentation);
+  const purchaseUnit=savedPack?.name||presentation||stockUnit||"unidad";
+  const automatic=savedPack?.factor??(stockUnit?conversion(purchaseUnit,stockUnit):1);
   const factor=automatic??Number(pack);
-  function chooseItem(id:string){setSelectedItem(id);setPresentation("");setPack("");}
   const [unitCost, setUnitCost] = useState<string>("");
+  const preview=weighted(item?.current_stock??0,item?.cost??0,Number(quantity),Number(unitCost),factor);
+  function chooseItem(id:string){
+    setSelectedItem(id);
+    setPresentation(items.find(i=>i.id===id)?.profile?.packs[0]?.id??"");
+    setPack("");setQuantity("1");setUnitCost("");
+  }
   const [barcodeInput, setBarcodeInput] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState("");
 
+  const [freight,setFreight]=useState<string|null>(null);
+  const shipping=Number(freight)||0;
   const totalCost = (Number(quantity) || 0) * (Number(unitCost) || 0);
 
   async function doScan(codeOverride?: string) {
@@ -164,8 +188,10 @@ export function ProductionManager({
       description: String(fd.get("description") ?? ""),
       quantity: String(fd.get("quantity") ?? "1"),
       unit: purchaseUnit, stock_unit: stockUnit, factor,
+      pack_id:savedPack?.id,revision:savedPack?item?.profile?.revision:undefined,
       unit_cost: String(fd.get("unit_cost") ?? "0"),
       notes: String(fd.get("notes") ?? ""),
+      freight:shipping,
       from_caja: String(fd.get("from_caja") === "on"),
       metodo: String(fd.get("metodo") ?? "EFECTIVO"),
       bolsillo: String(fd.get("bolsillo") ?? "COMPRAS"),
@@ -177,6 +203,7 @@ export function ProductionManager({
 
     toast.success(selectedItem ? "Compra registrada e inventario actualizado" : "Compra registrada");
     setDialogOpen(false);
+    setFreight(null);
     chooseItem("");
     setQuantity("1");
     setUnitCost("");
@@ -243,24 +270,25 @@ export function ProductionManager({
           value={formatCOP(
             records
               .filter((r) => r.record_date === bogotaToday())
-              .reduce((s, r) => s + Number(r.total_cost), 0)
+              .reduce((s, r) => s + Number(r.total_cost)+r.freight, 0)
           )}
           caption={`${records.filter((r) => r.record_date === bogotaToday()).length} registros`}
           help={{
-            what: "Total invertido hoy en materia prima registrado en Producción. El stock se actualiza automáticamente.",
-            formula: "Σ total_cost de las compras del día",
+            what: "Valor de los insumos y domicilios de las compras mostradas. El envío se registra como gasto.",
+            formula: "Insumos + domicilios de compra del día",
           }}
         />
       ) : null}
 
       {/* Lista por día */}
       {Object.entries(grouped).sort((a, b) => b[0].localeCompare(a[0])).map(([date, dayRecords]) => {
-        const dayTotal = dayRecords.reduce((s, r) => s + Number(r.total_cost), 0);
+        const dayTotal = dayRecords.reduce((s, r) => s + Number(r.total_cost)+r.freight, 0);
         return (
           <div key={date} className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="font-bold">{formatDate(`${date}T12:00:00Z`)}</h3>
-              <Badge variant="secondary">{formatCOP(dayTotal)}</Badge>
+              <div className="text-right"><Badge variant="secondary">{formatCOP(dayTotal)}</Badge>
+              {dayRecords.some(r=>r.freight>0)&&<p className="text-xs text-muted-foreground">Domicilios · {formatCOP(dayRecords.reduce((n,r)=>n+r.freight,0))}</p>}</div>
             </div>
             <DayPurchasesTable records={dayRecords} />
           </div>
@@ -348,21 +376,22 @@ export function ProductionManager({
             <p className="text-xs text-muted-foreground">Para una factura mixta registra los conceptos por separado o distribuye el importe desde Finanzas.</p>
             <div className="space-y-2">
               <Label>Descripción de la compra *</Label>
-              <Input name="description" required placeholder="Ej: Carne molida premium" />
+              <Input key={selectedItem} defaultValue={item?.name??""} name="description" required placeholder="Ej: Carne molida premium" />
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-2">
                 <Label>Cantidad *</Label>
-                <Input name="quantity" type="number" min={0.001} step="0.001" required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+                <Input name="quantity" type="number" min={savedPack?1:0.001} step={savedPack?1:0.001} required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
               </div>
               <div className="space-y-2">
-                <Label>Unidad</Label>
-                <Select name="unit" value={purchaseUnit} onValueChange={v=>{setPresentation(v);setPack("")}}>
+                <Label>Presentación</Label>
+                <Select name="unit" value={presentation||stockUnit||"unidad"} onValueChange={v=>{setPresentation(v);setPack("");setUnitCost("");setQuantity("1")}}>
                   <SelectTrigger>
                     <SelectValue placeholder="Selecciona unidad" />
                   </SelectTrigger>
                   <SelectContent>
+                    {item?.profile?.packs.map(p=><SelectItem key={p.id} value={p.id}>{packLabel(p,item.unit)}</SelectItem>)}
                     {UNITS.map((u) => (
                       <SelectItem key={u} value={u}>
                         {u}
@@ -372,20 +401,29 @@ export function ProductionManager({
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Costo unitario (COP)</Label>
-                <Input name="unit_cost" type="number" min={0} step="0.01" value={unitCost} inputMode="decimal" placeholder="3250" onChange={(e) => setUnitCost(e.target.value)} />
+                <Label>Precio por {purchaseUnit} (COP)</Label>
+                <Input name="unit_cost" type="number" required={!!savedPack} min={savedPack?0.01:0} step="0.01" value={unitCost} inputMode="decimal" placeholder="3250" onChange={(e) => setUnitCost(e.target.value)} />
               </div>
             </div>
 
             {stockUnit && <div className="space-y-2 rounded-xl bg-muted p-3 text-sm">
+              {savedPack&&<strong>{packLabel(savedPack,stockUnit)}</strong>}
               {automatic===null&&<label>¿Cuántas unidades de inventario ({stockUnit}) contiene 1 {purchaseUnit}?
                 <Input required type="number" min="0.001" step="0.001" value={pack} onChange={e=>setPack(e.target.value)}/></label>}
               {factor>0&&<p>Entran {(Number(quantity)*factor).toLocaleString("es-CO")} {stockUnit} · Costo por {stockUnit} $ {(Number(unitCost)/factor).toLocaleString("es-CO",{maximumFractionDigits:2})}</p>}
             </div>}
-            {totalCost > 0 && (
+            {item&&preview!=null&&<p className="text-sm">Costo previsto de inventario · $ {preview.toLocaleString("es-CO")} por {stockUnit}
+            {!!item.cost&&Number(unitCost)/factor>item.cost&&<span className="ml-2 rounded-full bg-orange-100 px-2 py-1 text-xs text-orange-900">Por encima del costo actual</span>}</p>}
+            {freight===null?<Button type="button" variant="outline" onClick={()=>setFreight("")}><Plus className="size-4"/>Agregar domicilio</Button>:
+            <div className="space-y-2 rounded-xl border p-3">
+            <div className="flex items-center justify-between"><Label htmlFor="purchase-freight">Domicilio de compra (COP)</Label><Button size="sm" variant="ghost" type="button" onClick={()=>setFreight(null)}>Quitar</Button></div>
+            <Input id="purchase-freight" required inputMode="decimal" type="number" min="0.01" max="9999999999" step="0.01" placeholder="Ej. 5000" value={freight} onChange={e=>setFreight(e.target.value)}/>
+            <p className="text-xs text-muted-foreground">Se registra automáticamente en Gastos. Si el envío cubre varios insumos, agrégalo solo una vez.</p>
+            </div>}
+            {(totalCost > 0||shipping>0) && (
               <div className="rounded-lg bg-muted p-3 text-center">
-                <p className="text-xs text-muted-foreground">Costo total</p>
-                <p className="text-xl font-bold text-primary">{formatCOP(totalCost)}</p>
+                <p className="text-xs text-muted-foreground">{shipping?formatCOP(totalCost)+" en insumos + "+formatCOP(shipping)+" de domicilio":"Costo total"}</p>
+                <p className="text-xl font-bold text-primary">{formatCOP(totalCost+shipping)}</p>
               </div>
             )}
 
@@ -395,8 +433,7 @@ export function ProductionManager({
                 ¿Esta compra salió de la caja?
               </label>
               <p className="text-xs text-muted-foreground">
-                Marca si salió de la caja: se descuenta del saldo del módulo
-                Caja y Pagos.
+                Al marcar, se descuentan la compra y su domicilio de la misma base y medio de pago.
               </p>
             </div>
 
@@ -409,7 +446,7 @@ export function ProductionManager({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="COMPRAS">Base de Compras</SelectItem>
-                    <SelectItem value="GANANCIA">Base de Ganancia</SelectItem>
+                    <SelectItem value="GANANCIA">Base Operativa</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

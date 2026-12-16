@@ -15,7 +15,7 @@ function csp(withMaps = false) {
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://va.vercel-scripts.com${mapScripts}`,
     `style-src 'self' 'unsafe-inline'${withMaps ? " https://fonts.googleapis.com" : ""}`,
-    `img-src 'self' data: blob: https://*.supabase.co${mapResources}`,
+    `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.supabase.co${mapResources}`,
     `font-src 'self' data:${withMaps ? " https://fonts.gstatic.com" : ""}`,
     `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com https://vitals.vercel-insights.com https://va.vercel-scripts.com${mapResources}${withMaps ? " https://csi.gstatic.com" : ""}`,
     "frame-src https://challenges.cloudflare.com",

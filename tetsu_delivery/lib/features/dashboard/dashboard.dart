@@ -68,7 +68,8 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         try {
           await queue.sync(intent);
           if (mounted) ref.invalidate(historyProvider);
-          notice('Entrega confirmada.');
+          notice('Entrega sincronizada. Consulta el estado en Historial.');
+          if (mounted) setState(() => page = 1);
         } on DriverFailure catch (error) {
           if (!error.retryable && error.status != 401) notice(error.message);
         }
@@ -134,7 +135,12 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     await gps.stop();
     try {
       await queue.sync(CompletionIntent(order.id, order.version));
-      notice('Entrega confirmada.');
+      notice(
+        order.requiresOperator
+            ? 'Entregado. Falta confirmar el recaudo en caja.'
+            : 'Entrega confirmada.',
+      );
+      if (mounted) setState(() => page = 1);
       if (mounted) ref.invalidate(historyProvider);
     } on DriverFailure catch (error) {
       if (!error.retryable) rethrow;
@@ -206,11 +212,14 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: page,
-        onDestinationSelected: (index) => setState(() => page = index),
+        onDestinationSelected: (index) {
+          if (index == 1) ref.invalidate(historyProvider);
+          setState(() => page = index);
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.delivery_dining_outlined),
-            label: 'Turno',
+            label: 'Pedidos',
           ),
           NavigationDestination(
             icon: Icon(Icons.receipt_long_outlined),
@@ -372,7 +381,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                         onPressed: busy || pending != null
                             ? null
                             : () => accept(order),
-                        child: const Text('Aceptar'),
+                        child: const Text('Lo llevo yo'),
                       ),
                     ],
                   ),
@@ -445,13 +454,37 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: busy || !order.canCompleteInApp || pending != null
+            onPressed:
+                busy ||
+                    !(order.canCompleteInApp || order.canReportHandoff) ||
+                    pending != null
                 ? null
-                : () => complete(order),
+                : () async {
+                    final yes = await showDialog<bool>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: Text('¿Entregaste el pedido #${order.number}?'),
+                        content: Text(
+                          order.requiresOperator
+                              ? 'El recaudo quedará pendiente de confirmación en caja.'
+                              : 'Confirma solo si el cliente recibió el pedido.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, false),
+                            child: const Text('Volver'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(context, true),
+                            child: const Text('Confirmar entrega'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (yes == true && mounted) await complete(order);
+                  },
             child: Text(
-              order.requiresOperator
-                  ? 'Cierre a cargo del operador'
-                  : 'Pedido entregado',
+              order.onTheWay ? 'Pedido entregado' : 'Esperando salida',
             ),
           ),
         ],
@@ -553,10 +586,13 @@ class _History extends ConsumerWidget {
             padding: const EdgeInsets.all(18),
             children: [
               Text(
-                'Entregas realizadas',
+                'Últimas 50 · ${orders.length} entregas',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 12),
+              Text(
+                'Tarifas · ${money(orders.fold<num>(0, (n, o) => n + (o.rate ?? 0)))}',
+              ),
               if (orders.isEmpty)
                 const _Banner('Todavía no tienes entregas registradas.'),
               for (final order in orders)
@@ -565,13 +601,13 @@ class _History extends ConsumerWidget {
                     title: Text(
                       'Pedido #${order.number} · ${order.neighborhood}',
                     ),
-                    subtitle: order.deliveredAt == null
-                        ? null
-                        : Text(
-                            MaterialLocalizations.of(
-                              context,
-                            ).formatCompactDate(order.deliveredAt!.toLocal()),
-                          ),
+                    subtitle: Text(
+                      [
+                        if (order.deliveredAt != null)
+                          '${MaterialLocalizations.of(context).formatCompactDate(order.deliveredAt!.toLocal())} · ${TimeOfDay.fromDateTime(order.deliveredAt!.toLocal()).format(context)}',
+                        order.pendingCash ? 'Pendiente de caja' : 'Entregado',
+                      ].join('\n'),
+                    ),
                     trailing: Text(money(order.rate)),
                   ),
                 ),

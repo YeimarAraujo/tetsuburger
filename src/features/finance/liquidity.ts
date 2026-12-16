@@ -3,7 +3,7 @@ export type Movement = {
   tipo: string;
   bolsillo: string | null;
   amount: number | string;
-  ref_type: string | null;
+  ref_type?: string | null;
 };
 
 export const labels = {
@@ -71,6 +71,7 @@ export function cashFlow(rows: Movement[], from: string, to: string, today: stri
 }
 
 export type Liquidity = ReturnType<typeof cashFlow> & {
+  history?: ReturnType<typeof import("./reserves").reserveHistory>;
   payable: number;
   unsettled: number;
   unavailable: boolean;

@@ -11,7 +11,7 @@ class AppConfig {
   static const gpsEnabled = bool.fromEnvironment('DELIVERY_GPS_ENABLED');
   static const pickupAddress = String.fromEnvironment(
     'DELIVERY_PICKUP_ADDRESS',
-    defaultValue: 'Calle 38 #24-38, barrio Las Manuelitas',
+    defaultValue: 'Calle 38 #24-38, barrio La Manuelita, Valledupar, Colombia',
   );
   static bool get embeddedMaps =>
       defaultTargetPlatform == TargetPlatform.android &&

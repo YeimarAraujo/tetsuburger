@@ -88,6 +88,7 @@ export interface BoardOrder {
   delivery_external_provider?: string | null;
   delivery_external_cost?: number | null;
   delivery_offer_open?: boolean;
+  driver_handoff_at?:string|null;
   courier_rate?: number | null;
   /** Domicilio gratis por promoción. */
   free_delivery?: boolean;
@@ -1196,6 +1197,10 @@ function OrderCard({
         </button>
       ) : null}
 
+      {isDelivery&&order.courier_id&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-orange-500/10 p-3 text-sm font-medium">
+        <span>Domi · {couriers?.find(c=>c.id===order.courier_id)?.name??"Asignado"}</span>
+        {order.driver_handoff_at&&order.status==="EN_CAMINO"&&<strong>Entregado al cliente · Confirmar recaudo en caja</strong>}
+      </div>}
       {isDelivery && couriers && (
         <CourierAssignment key={`${order.courier_id ?? order.courier_external}-${order.courier_rate}-${order.delivery_external_provider}-${order.delivery_external_cost}`}
           orderId={order.id} courierId={order.courier_id} external={order.courier_external}

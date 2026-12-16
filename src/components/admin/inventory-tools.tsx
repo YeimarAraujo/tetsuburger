@@ -1,4 +1,6 @@
 "use client";
+import { Restock } from "./pack-editor";
+import { packedCount, packLabel } from "@/features/inventory/packs";
 import { stockCheck } from "@/features/inventory/diagnostics";
 import { useState, useTransition } from "react";
 import { addDays } from "@/lib/sales-analytics";
@@ -161,6 +163,7 @@ export function InventoryTools({
       <div id="control-inventario" className="flex flex-wrap gap-2">
         {[
           "Existencias",
+          "Reposición",
           "Conteo físico",
           "Equipo",
           "Salidas",
@@ -180,6 +183,7 @@ export function InventoryTools({
           <a href="/admin/produccion">Registrar compra ↗</a>
         </Button>
       </div>
+      {tab === "Reposición" && <Restock items={items} />}
       {tab === "Equipo" && meals}
       {tab === "Food cost" && report}
       {tab === "Existencias" && (
@@ -198,10 +202,17 @@ export function InventoryTools({
           {missing.length > 0 && (
             <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {missing.map((item) => (
-                <li key={item.id} className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 text-sm">
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 text-sm"
+                >
                   <strong className="mr-auto">{item.name}</strong>
-                  {item.cost <= 0 && <Badge variant="secondary">Falta costo</Badge>}
-                  {!item.purchase_category && <Badge variant="secondary">Falta categoría</Badge>}
+                  {item.cost <= 0 && (
+                    <Badge variant="secondary">Falta costo</Badge>
+                  )}
+                  {!item.purchase_category && (
+                    <Badge variant="secondary">Falta categoría</Badge>
+                  )}
                 </li>
               ))}
             </ul>
@@ -423,7 +434,15 @@ export function InventoryTools({
   );
 }
 
-type Draft = Record<string, { raw: string; version: string }>;
+type Breakdown = {
+  entries: Record<string, string>;
+  loose: string;
+  revision: string;
+};
+type Draft = Record<
+  string,
+  { raw: string; version: string; split?: Breakdown }
+>;
 function Count({
   items,
   day,
@@ -456,9 +475,9 @@ function Count({
   const [pending, setPending] = useState(false);
   const [busy, start] = useTransition();
 
-  function change(i: ItemRow, raw: string) {
+  function change(i: ItemRow, raw: string, split?: Breakdown) {
     setFocus(i.id);
-    const next = { ...draft, [i.id]: { raw, version: i.updated_at } };
+    const next = { ...draft, [i.id]: { raw, version: i.updated_at, split } };
     setDraft(next);
     try {
       localStorage.setItem(key, JSON.stringify(next));
@@ -466,8 +485,12 @@ function Count({
       setLocal(false);
     }
   }
+  const current = (i: ItemRow) =>
+    draft[i.id]?.version === i.updated_at &&
+    (!draft[i.id]?.split ||
+      draft[i.id].split?.revision === i.profile?.revision);
   const count = (i: ItemRow) =>
-    draft[i.id]?.version === i.updated_at ? readCount(draft[i.id]?.raw) : null;
+    current(i) ? readCount(draft[i.id]?.raw) : null;
   const done = items.filter((i) => count(i) !== null);
   const invalid = done.filter(
     (i) =>
@@ -554,6 +577,18 @@ function Count({
       </div>
       {visible.map((i) => {
         const n = count(i);
+        const packs = i.profile?.packs ?? [];
+        const split = current(i) ? draft[i.id]?.split : undefined;
+        const entries = split?.entries ?? {};
+        const loose = split?.loose ?? (current(i) ? draft[i.id].raw : "");
+        const update = (values: Record<string, string>, single: string) => {
+          const total = packedCount(values, single, packs);
+          change(i, total == null ? "" : String(total), {
+            entries: values,
+            loose: single,
+            revision: i.profile!.revision!,
+          });
+        };
         const diff =
           n == null ? null : Math.round((n - i.current_stock) * 1000) / 1000;
         return (
@@ -568,9 +603,7 @@ function Count({
               </p>
               {diff === null ? (
                 <Badge variant="secondary">
-                  {draft[i.id] && draft[i.id].version !== i.updated_at
-                    ? "Volver a contar"
-                    : "Pendiente"}
+                  {draft[i.id] && !current(i) ? "Volver a contar" : "Pendiente"}
                 </Badge>
               ) : (
                 <span
@@ -591,46 +624,87 @@ function Count({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                disabled={busy || !n}
-                aria-label={"Restar " + i.name}
-                onClick={() =>
-                  change(
-                    i,
-                    String(
-                      Math.max(0, Math.round(((n ?? 0) - 1) * 1000) / 1000),
-                    ),
-                  )
-                }
-              >
-                −
-              </Button>
-              <Input
-                aria-label={"Cantidad " + i.name}
-                className="w-28 text-center"
-                inputMode="decimal"
+            {packs.length ? (
+              <fieldset
                 disabled={busy}
-                placeholder={i.unit}
-                onFocus={() => setFocus(i.id)}
-                onBlur={() => setFocus("")}
-                value={
-                  draft[i.id]?.version === i.updated_at ? draft[i.id].raw : ""
-                }
-                onChange={(e) => change(i, e.target.value)}
-              />
-              <Button
-                variant="outline"
-                disabled={busy}
-                aria-label={"Sumar " + i.name}
-                onClick={() =>
-                  change(i, String(Math.round(((n ?? 0) + 1) * 1000) / 1000))
-                }
+                className="grid w-full gap-2 rounded-xl bg-muted/40 p-3 text-xs sm:grid-cols-2"
               >
-                +
-              </Button>
-            </div>
+                {packs.map((p) => (
+                  <label key={p.id}>
+                    {packLabel(p, i.unit)} · cerrados
+                    <Input
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={entries[p.id] ?? ""}
+                      onFocus={() => setFocus(i.id)}
+                      onBlur={() => setFocus("")}
+                      onChange={(e) =>
+                        update({ ...entries, [p.id]: e.target.value }, loose)
+                      }
+                    />
+                  </label>
+                ))}
+                <label>
+                  Sueltos ({i.unit})
+                  <Input
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={loose}
+                    onFocus={() => setFocus(i.id)}
+                    onBlur={() => setFocus("")}
+                    onChange={(e) => update(entries, e.target.value)}
+                  />
+                </label>
+                <strong className="self-center text-sm">
+                  {n == null
+                    ? split && (loose || Object.values(entries).some(Boolean))
+                      ? "Revisa las cantidades. Los paquetes deben ser enteros."
+                      : "Indica 0 si no quedan existencias."
+                    : "Total · " + n + " " + i.unit}
+                </strong>
+              </fieldset>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  disabled={busy || !n}
+                  aria-label={"Restar " + i.name}
+                  onClick={() =>
+                    change(
+                      i,
+                      String(
+                        Math.max(0, Math.round(((n ?? 0) - 1) * 1000) / 1000),
+                      ),
+                    )
+                  }
+                >
+                  −
+                </Button>
+                <Input
+                  aria-label={"Cantidad " + i.name}
+                  className="w-28 text-center"
+                  inputMode="decimal"
+                  disabled={busy}
+                  placeholder={i.unit}
+                  onFocus={() => setFocus(i.id)}
+                  onBlur={() => setFocus("")}
+                  value={
+                    draft[i.id]?.version === i.updated_at ? draft[i.id].raw : ""
+                  }
+                  onChange={(e) => change(i, e.target.value)}
+                />
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  aria-label={"Sumar " + i.name}
+                  onClick={() =>
+                    change(i, String(Math.round(((n ?? 0) + 1) * 1000) / 1000))
+                  }
+                >
+                  +
+                </Button>
+              </div>
+            )}
           </div>
         );
       })}
@@ -676,6 +750,7 @@ function Count({
                     quantity: count(i),
                     expected: Number(i.current_stock),
                     version: i.updated_at,
+                    pack_revision: draft[i.id]?.split?.revision,
                   },
                 ]),
               ),

@@ -1,14 +1,14 @@
-import 'dart:math' as math;
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'navigation_links.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/config.dart';
 import '../../core/driver_api.dart';
 import '../deliveries/delivery.dart';
 import '../location/location_sharing.dart';
@@ -75,11 +75,36 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
   late Future<_RouteDetails> route = _load();
   DateTime? lastRequest;
 
-  Future<_RouteDetails> _load() async {
+  Future<void> _gpsRoute() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        _notice('Permite el GPS para calcular el recorrido.');
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      if (mounted) setState(() => route = _load(pos));
+    } catch (_) {
+      _notice('No se pudo leer el GPS. Verifica los permisos.');
+    }
+  }
+
+  Future<_RouteDetails> _load([Position? origin]) async {
     lastRequest = DateTime.now();
     final value = await widget.api.call(
-      'GET',
+      origin == null ? 'GET' : 'POST',
       'deliveries/${widget.order.id}/route',
+      body: origin == null
+          ? null
+          : {'latitude': origin.latitude, 'longitude': origin.longitude},
     );
     return _RouteDetails(value as Map<String, dynamic>);
   }
@@ -181,7 +206,7 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
                 listenable: widget.gps,
                 builder: (context, _) {
                   final lastSent = widget.gps.lastSent;
-                  final fix = widget.gps.position;
+
                   final points = details?.points ?? const <LatLng>[];
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -191,69 +216,89 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
                         Text(
                           'Última señal enviada a las ${TimeOfDay.fromDateTime(lastSent).format(context)}',
                         ),
-                      if (AppConfig.embeddedMaps && points.isNotEmpty) ...[
+                      if (!blocked && details?.destination != null) ...[
+                        if (details?.pickup case final pickup?)
+                          Text('Recogida · $pickup'),
                         const SizedBox(height: 12),
                         SizedBox(
                           height: 300,
-                          child: GoogleMap(
-                            initialCameraPosition: CameraPosition(
-                              target: points.first,
-                              zoom: 14,
-                            ),
-                            zoomControlsEnabled: false,
-                            mapToolbarEnabled: false,
-                            polylines: {
-                              Polyline(
-                                polylineId: const PolylineId('route'),
-                                points: points,
-                                color: Theme.of(context).colorScheme.primary,
-                                width: 5,
-                              ),
-                            },
-                            markers: {
-                              Marker(
-                                markerId: const MarkerId('destination'),
-                                position: points.last,
-                                infoWindow: const InfoWindow(title: 'Destino'),
-                              ),
-                              if (fix != null)
-                                Marker(
-                                  markerId: const MarkerId('current'),
-                                  position: LatLng(fix.latitude, fix.longitude),
-                                  icon: BitmapDescriptor.defaultMarkerWithHue(
-                                    BitmapDescriptor.hueAzure,
-                                  ),
-                                  infoWindow: const InfoWindow(
-                                    title: 'Última posición GPS',
-                                  ),
-                                ),
-                            },
-                            onMapCreated: (controller) {
-                              final south = points
-                                  .map((p) => p.latitude)
-                                  .reduce(math.min);
-                              final north = points
-                                  .map((p) => p.latitude)
-                                  .reduce(math.max);
-                              final west = points
-                                  .map((p) => p.longitude)
-                                  .reduce(math.min);
-                              final east = points
-                                  .map((p) => p.longitude)
-                                  .reduce(math.max);
-                              if (south < north && west < east) {
-                                controller.animateCamera(
-                                  CameraUpdate.newLatLngBounds(
-                                    LatLngBounds(
-                                      southwest: LatLng(south, west),
-                                      northeast: LatLng(north, east),
+                          child: FlutterMap(
+                            key: ValueKey(details!.receivedAt),
+                            options: MapOptions(
+                              initialCenter: details.destination!,
+                              initialZoom: 16,
+                              initialCameraFit: points.length < 2
+                                  ? null
+                                  : CameraFit.coordinates(
+                                      coordinates: [
+                                        ...points,
+                                        details.destination!,
+                                      ],
+                                      padding: const EdgeInsets.all(28),
                                     ),
-                                    32,
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate:
+                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                userAgentPackageName:
+                                    'com.tetsuburger.delivery',
+                              ),
+                              if (points.length > 1)
+                                PolylineLayer(
+                                  polylines: [
+                                    Polyline(
+                                      points: points,
+                                      color: Colors.blue,
+                                      strokeWidth: 5,
+                                    ),
+                                  ],
+                                ),
+                              MarkerLayer(
+                                markers: [
+                                  if (points.isNotEmpty)
+                                    Marker(
+                                      point: points.first,
+                                      child: const Icon(
+                                        Icons.my_location,
+                                        color: Colors.blue,
+                                      ),
+                                    ),
+                                  Marker(
+                                    point: details.destination!,
+                                    alignment: Alignment.topCenter,
+                                    width: 40,
+                                    height: 40,
+                                    child: const Icon(
+                                      Icons.location_on,
+                                      color: Colors.deepOrange,
+                                      size: 40,
+                                    ),
                                   ),
-                                );
-                              }
-                            },
+                                ],
+                              ),
+                              RichAttributionWidget(
+                                attributions: [
+                                  TextSourceAttribution(
+                                    'OpenStreetMap contributors',
+                                    onTap: () => _open(
+                                      Uri.parse(
+                                        'https://www.openstreetmap.org/copyright',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
+                        ),
+                        Text(
+                          'Ruta · ${details.provider ?? "Solo se comparten coordenadas al calcular"}',
+                        ),
+                        FilledButton.icon(
+                          onPressed: _gpsRoute,
+                          icon: const Icon(Icons.route),
+                          label: const Text('Trazar desde mi GPS'),
                         ),
                       ],
                     ],
@@ -334,7 +379,24 @@ class _RouteDetails {
       warning = json['warning'] as String?,
       distanceMeters = json['distanceMeters'] as num?,
       durationSeconds = json['durationSeconds'] as num?,
-      points = decodePolyline((json['encodedPolyline'] as String?) ?? ''),
+      pickup = json['pickupAddress'] as String?,
+      provider = json['provider'] as String?,
+      destination = json['destination'] == null
+          ? null
+          : LatLng(
+              (json['destination']['latitude'] as num).toDouble(),
+              (json['destination']['longitude'] as num).toDouble(),
+            ),
+      points = json['path'] is List
+          ? (json['path'] as List)
+                .map(
+                  (p) => LatLng(
+                    (p[0] as num).toDouble(),
+                    (p[1] as num).toDouble(),
+                  ),
+                )
+                .toList()
+          : decodePolyline((json['encodedPolyline'] as String?) ?? ''),
       navigationUrl = _mapsUrl(json['navigationUrl']);
 
   static Uri? _mapsUrl(dynamic value) {
@@ -353,6 +415,9 @@ class _RouteDetails {
   final String? warning;
   final num? distanceMeters;
   final num? durationSeconds;
+  final String? pickup;
+  final String? provider;
+  final LatLng? destination;
   final List<LatLng> points;
   final Uri? navigationUrl;
   final DateTime receivedAt = DateTime.now();
