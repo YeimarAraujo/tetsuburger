@@ -26,7 +26,12 @@ function normalize(text: string): string {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
+import {PackEditor} from "./pack-editor";
+import type {PackProfile} from "@/features/inventory/packs";
 export interface ItemRow {
+  profile?:PackProfile;
+  fixedRecipes?:number;
+  used?:number;
   is_active:boolean;
   updated_at:string;
   storage_zone?:string;
@@ -274,6 +279,8 @@ export function InventoryManager({
                   <dd className="truncate text-sm font-semibold tabular-nums text-price">{formatPaymentCOP(item.cost)}</dd>
                 </div>
               </dl>
+              {!!item.fixedRecipes&&<p className="mt-2 text-xs text-orange-800 dark:text-orange-300">Recetas con costo fijo · {item.fixedRecipes}. Revisa la ficha del producto.</p>}
+              {item.is_active&&<PackEditor item={item}/>}
             </div>
           );
         })}

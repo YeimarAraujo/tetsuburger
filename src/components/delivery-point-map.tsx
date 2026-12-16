@@ -4,7 +4,9 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID
   || (process.env.NODE_ENV === "development" ? "DEMO_MAP_ID" : undefined);
-export const deliveryMapConfigured = Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY && mapId);
+import {StreetMap} from "./street-map";
+export const deliveryMapConfigured = true;
+const googleEnabled = Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY && mapId);
 
 export type DeliveryPoint = { latitude: number; longitude: number };
 type LatLng = { lat: number; lng: number };
@@ -57,7 +59,10 @@ function loadMaps() {
   return mapsLoading;
 }
 
-export function DeliveryPointMap({ point, center, onChange }: {
+export function DeliveryPointMap(props:{point?:DeliveryPoint;center?:DeliveryPoint;onChange:(p:DeliveryPoint)=>void}){
+return googleEnabled?<GooglePoint {...props}/>:<StreetMap {...props}/>;
+}
+function GooglePoint({ point, center, onChange }: {
   point?: DeliveryPoint;
   center?: DeliveryPoint;
   onChange: (point: DeliveryPoint) => void;

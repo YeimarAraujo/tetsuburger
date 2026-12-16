@@ -15,6 +15,7 @@ class Delivery {
     this.paymentMethod,
     this.cash,
     this.deliveredAt,
+    this.pendingCash = false,
   });
 
   factory Delivery.fromJson(Map<String, dynamic> json, {bool active = false}) =>
@@ -34,6 +35,7 @@ class Delivery {
         reference: active ? json['reference'] as String? : null,
         paymentMethod: active ? json['payment_method'] as String? : null,
         cash: active ? _number(json['cash_to_collect']) : null,
+        pendingCash: json["pending_cash"] == true,
         deliveredAt: DateTime.tryParse(json['delivered_at']?.toString() ?? ''),
       );
 
@@ -54,6 +56,9 @@ class Delivery {
   final String? paymentMethod;
   final num? cash;
   final DateTime? deliveredAt;
+  final bool pendingCash;
+  bool get canReportHandoff =>
+      onTheWay && (paymentMethod == "EFECTIVO" || paymentMethod == "MIXTO");
 
   bool get requiresOperator => paymentMethod != 'TRANSFERENCIA';
   bool get canCompleteInApp => onTheWay && !requiresOperator;

@@ -23,7 +23,7 @@ void main() {
   );
   test('Antes de salir solo propone la cocina', () {
     final stop = NavigationLinks.forStop(customer: false, address: 'Cliente')!;
-    expect(stop.label, contains('Las Manuelitas'));
+    expect(stop.label, contains('La Manuelita'));
     expect(stop.waze.toString(), isNot(contains('Cliente')));
   });
   test('Escapa la dirección y omite el barrio repetido', () {

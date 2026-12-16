@@ -1,4 +1,6 @@
 "use client";
+import {ReservePanel} from "./reserve-panel";
+import type {Liquidity} from "@/features/finance/liquidity";
 
 import { percent } from "@/lib/restaurant-metrics";
 
@@ -61,7 +63,7 @@ const MANUAL_TIPOS: CajaTipo[] = ["INGRESO_EXTRA", "RETIRO", "AJUSTE", "TRASLADO
 
 const BOLSILLO_META: Record<CajaBolsillo, { label: string; className: string }> = {
   COMPRAS: { label: "Compras", className: "bg-amber-500/10 text-amber-700" },
-  GANANCIA: { label: "Ganancia", className: "bg-violet-500/10 text-violet-600" },
+  GANANCIA: { label: "Operativa", className: "bg-violet-500/10 text-violet-600" },
 };
 
 const METODO_META: Record<CajaMetodo, { label: string; className: string }> = {
@@ -122,13 +124,13 @@ function BaseCard({
           <Landmark className="size-4 text-primary" />
           {BOLSILLO_LABEL[bolsillo]}
           <Badge variant="secondary" className={cn("ml-1", meta.className)}>
-            {bolsillo === "COMPRAS" ? "Reposición de insumos" : "Lo que ganas"}
+            {bolsillo === "COMPRAS" ? "Reposición de insumos" : "Gastos y reservas"}
           </Badge>
         </CardTitle>
         <CardDescription>
           {bolsillo === "COMPRAS"
             ? "Recibe el costo de cada venta entregada. De aquí salen las compras de materia prima."
-            : "Es lo que se acumula aparte de la Base de Compras: recibe el margen de cada venta entregada (venta − costo). De aquí salen gastos y retiros."}
+            : "Recibe el margen de las ventas. Cubre gastos, reservas y retiros."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -171,10 +173,12 @@ function BaseCard({
 }
 
 export function CajaManager({
+  flow,
   rows,
   socios,
   socioMovs,
 }: {
+  flow:Liquidity;
   rows: CajaRow[];
   socios: SocioRow[];
   socioMovs: SocioMovRow[];
@@ -209,10 +213,10 @@ export function CajaManager({
   // Saldo de cada base = suma de sus movimientos (efectivo y transferencia).
   const saldos = useMemo(
     () => ({
-      COMPRAS: saldoBolsillo(rows, "COMPRAS"),
-      GANANCIA: saldoBolsillo(rows, "GANANCIA"),
+      COMPRAS: saldoBolsillo(rows, "COMPRAS", flow.today),
+      GANANCIA: saldoBolsillo(rows, "GANANCIA", flow.today),
     }),
-    [rows]
+    [rows,flow.today]
   );
   const origin = sameBase ? saldoBolsillo(rows, trDesde, transferDate) : saldos[trDesde];
   const disponible = trMetodo === "EFECTIVO" ? origin.efectivo : origin.transferencia;
@@ -257,7 +261,7 @@ export function CajaManager({
     };
   }, [rows, corteDate]);
 
-  // Ganancia por semana: comparación del saldo final de cada semana.
+  // Variación operativa semanal: comparación del saldo final de cada semana.
   const weeks = useMemo(() => {
     const startThis = startOfWeekMonday(bogotaToday());
     return [
@@ -403,6 +407,7 @@ export function CajaManager({
         ))}
       </div>
 
+      <ReservePanel key={JSON.stringify(flow)} flow={flow}/>
       {/* KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
@@ -414,7 +419,7 @@ export function CajaManager({
           advice="Concilia efectivo y bancos por separado antes de registrar ajustes."
           help={{
             what: "El saldo general de la caja: lo que hay en las dos bases juntas (efectivo y transferencias).",
-            formula: "Saldo Base de Compras + Saldo Base de Ganancia",
+            formula: "Saldo Base de Compras + Saldo Base Operativa",
           }}
         />
         <KpiCard
@@ -593,15 +598,15 @@ export function CajaManager({
         </CardContent>
       </Card>
 
-      {/* Ganancia por semana */}
+      {/* Variación operativa semanal */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <PiggyBank className="size-4 text-primary" />
-            Ganancia por semana
+            Variación operativa semanal
           </CardTitle>
           <CardDescription>
-            Cuánto creció la Base de Ganancia en la semana (saldo final vs saldo
+            Cuánto creció la Base Operativa en la semana (saldo final vs saldo
             de la semana anterior) y cómo se movió la Base de Compras.
           </CardDescription>
         </CardHeader>
@@ -624,15 +629,15 @@ export function CajaManager({
           </p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Ganancia · saldo fin de semana</p>
+              <p className="text-xs text-muted-foreground">Base operativa · saldo fin de semana</p>
               <p className="text-lg font-bold">{formatPaymentCOP(weekData.gananciaFin.total)}</p>
             </div>
             <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Ganancia · saldo fin semana anterior</p>
+              <p className="text-xs text-muted-foreground">Base operativa · saldo fin semana anterior</p>
               <p className="text-lg font-bold text-muted-foreground">{formatPaymentCOP(weekData.gananciaPrev.total)}</p>
             </div>
             <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Ganancia de la semana</p>
+              <p className="text-xs text-muted-foreground">Cambio semanal de saldo</p>
               <p className={`text-lg font-bold ${weekData.gananciaSemana >= 0 ? "text-emerald-600" : "text-red-600"}`}>
                 {formatPaymentCOP(weekData.gananciaSemana)}
               </p>
@@ -667,7 +672,7 @@ export function CajaManager({
           <SelectContent>
             <SelectItem value="TODAS">Ambas bases</SelectItem>
             <SelectItem value="COMPRAS">Base de Compras</SelectItem>
-            <SelectItem value="GANANCIA">Base de Ganancia</SelectItem>
+            <SelectItem value="GANANCIA">Base Operativa</SelectItem>
           </SelectContent>
         </Select>
         <Button size="sm" variant="outline" onClick={() => openTransfer("GANANCIA")}>
@@ -814,7 +819,7 @@ export function CajaManager({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="GANANCIA">Base de Ganancia</SelectItem>
+                    <SelectItem value="GANANCIA">Base Operativa</SelectItem>
                     <SelectItem value="COMPRAS">Base de Compras</SelectItem>
                   </SelectContent>
                 </Select>
@@ -927,7 +932,7 @@ export function CajaManager({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="GANANCIA">Base de Ganancia</SelectItem>
+                    <SelectItem value="GANANCIA">Base Operativa</SelectItem>
                     <SelectItem value="COMPRAS">Base de Compras</SelectItem>
                   </SelectContent>
                 </Select>

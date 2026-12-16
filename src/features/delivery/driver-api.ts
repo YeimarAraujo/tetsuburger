@@ -57,13 +57,15 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
   const { db, courier, dispatchEnabled } = await requireDriver(request);
   if (status === "OFFERED" && (!dispatchEnabled || !courier.available)) return [];
   const orderFields = status === "ASSIGNED"
-    ? "status,order_number,delivery_fee,delivery_subsidy,delivered_at,customer_address,customer_name,customer_phone,payment_method,total,cash_amount"
-    : "status,order_number,delivery_fee,delivery_subsidy,delivered_at";
+    ? "status,order_number,delivery_fee,delivery_subsidy,delivered_at,driver_handoff_at,customer_address,customer_name,customer_phone,payment_method,total,cash_amount"
+    : "status,order_number,delivery_fee,delivery_subsidy,delivered_at,driver_handoff_at,customer_address,payment_method";
   const query = db.from("delivery_assignments")
     .select(`id,order_id,version,status,mode,orders!inner(${orderFields})`)
-    .eq("status", status)
+    .in("status",status==="COMPLETED"?["ASSIGNED","COMPLETED"]:[status])
     .order("updated_at", { ascending: false })
     .limit(50);
+  if(status==="ASSIGNED")query.is("orders.driver_handoff_at",null);
+  if(status==="COMPLETED")query.or("status.eq.ENTREGADO,driver_handoff_at.not.is.null",{referencedTable:"orders"});
   if (status !== "OFFERED") query.eq("courier_id", courier.id);
   const { data, error } = await query;
   if (error) throw error;
@@ -71,7 +73,7 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
     id: string; order_id: string; version: number; status: string; mode: string;
     orders: {
       status: string; order_number: number; delivery_fee: number; delivery_subsidy: number | null;
-      delivered_at: string | null; customer_address?: string; customer_name?: string; customer_phone?: string;
+      driver_handoff_at:string|null; delivered_at: string | null; customer_address?: string; customer_name?: string; customer_phone?: string;
       payment_method?: string;
       total?: number;
       cash_amount?: number | null;
@@ -92,8 +94,9 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
     order_status: order.status,
     order_number: order.order_number,
     rate: Number(order.delivery_fee) + Number(order.delivery_subsidy ?? 0),
-    neighborhood: neighborhood.get(order_id) ?? null,
-    delivered_at: order.delivered_at,
+    neighborhood: neighborhood.get(order_id) ?? order.customer_address?.split(", Barrio: ").at(1)?.trim().slice(0,90) ?? null,
+    delivered_at: order.driver_handoff_at??order.delivered_at,
+    ...(status==="COMPLETED"?{pending_cash:order.status!=="ENTREGADO",payment_method:order.payment_method}:{}),
     ...(status === "ASSIGNED" ? {
       address: order.customer_address, customer_name: order.customer_name, customer_phone: order.customer_phone,
       payment_method: order.payment_method,

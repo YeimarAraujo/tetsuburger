@@ -5,7 +5,7 @@ export const BOLSILLOS: CajaBolsillo[] = ["COMPRAS", "GANANCIA"];
 
 export const BOLSILLO_LABEL: Record<CajaBolsillo, string> = {
   COMPRAS: "Base de Compras",
-  GANANCIA: "Base de Ganancia",
+  GANANCIA: "Base Operativa",
 };
 
 export interface BolsilloMovement {

@@ -151,6 +151,7 @@ const countSchema = z.object({
       quantity: z.number().min(0).max(999999999.999),
       expected: z.number(),
       version: z.string().min(1),
+      pack_revision: z.uuid().optional(),
     }),
   ),
 });

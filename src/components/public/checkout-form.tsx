@@ -257,7 +257,7 @@ export function CheckoutForm({
         try { sessionStorage.setItem(`checkout:${signature}`, attempt.id); } catch { /* El intento sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
       }
       result = await placeOrder({
-        ...customer, checkout_attempt: attempt.id,
+        ...customer, checkout_attempt: attempt.id, delivery_pin:isDelivery?point:undefined,
         delivery_quote: isDelivery ? quote?.quoteId : undefined,
       }, payloadItems);
       if (result.confirmationToken) {
@@ -444,7 +444,7 @@ export function CheckoutForm({
               />
             </Field>
 
-            {dynamicPricing && isDelivery && (
+            {isDelivery && (
               <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
                 <p className="text-xs text-muted-foreground">Comparte tu ubicación si estás en la dirección de entrega.</p>
                 <div className="flex flex-wrap gap-2">
@@ -478,14 +478,15 @@ export function CheckoutForm({
                     onChange={(value) => { setPoint(value); resetQuote(); }}
                   />
                 )}
-                <Button type="button" variant="secondary" onClick={requestQuote} disabled={!barrio || quoting || locating || submitting}>
+                {!dynamicPricing&&<small>{point?"Punto de entrega marcado para el domiciliario.":"Opcional · Toca el mapa donde recibirás el pedido."}</small>}
+                {dynamicPricing&&<><Button type="button" variant="secondary" onClick={requestQuote} disabled={!barrio || quoting || locating || submitting}>
                   {quoting ? "Consultando…" : point ? "Confirmar punto y cotizar" : "Cotizar domicilio"}
                 </Button>
                 <div aria-live="polite" className="text-sm">
                   {quoteMessage || (quote && (quote.fee === null
                     ? "Valor a convenir por WhatsApp. Puedes enviar tu pedido."
                     : `Domicilio cotizado en ${formatCOP(quote.fee)}.`))}
-                </div>
+                </div></>}
               </div>
             )}
 

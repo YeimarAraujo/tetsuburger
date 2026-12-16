@@ -11,6 +11,8 @@ export interface ActionResult {
 }
 
 const purchaseSchema = z.object({
+  pack_id: z.uuid().optional(),
+  revision: z.uuid().optional(),
   stock_unit: z.string().max(30).optional(),
   factor: z.coerce.number().positive().max(1000000).default(1),
   record_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
@@ -63,9 +65,16 @@ export async function createProductionRecord(
     return { error: "Actualiza la selección del insumo." };
   const factor =
     data.inventory_item_id && data.stock_unit
-      ? (conversion(data.unit, data.stock_unit) ?? data.factor)
+      ? data.pack_id
+        ? data.factor
+        : (conversion(data.unit, data.stock_unit) ?? data.factor)
       : 1;
   if (
+    (data.pack_id &&
+      (!data.revision ||
+        !data.inventory_item_id ||
+        !Number.isInteger(data.quantity) ||
+        !data.unit_cost)) ||
     factor !== data.factor ||
     Math.abs(
       data.quantity * factor - Number((data.quantity * factor).toFixed(3)),
@@ -78,12 +87,16 @@ export async function createProductionRecord(
   const { error } = await supabase.rpc("inventory_operation", {
     p: { ...data, kind: "purchase" },
   });
+  if (error?.code === "P0001" && error.message.startsWith("La presentación"))
+    return { error: error.message };
   if (error)
     return {
       error:
         "No se guardó la compra. Revisa unidad, cantidad, costo y saldo de caja.",
     };
   revalidatePath("/admin/produccion");
+  revalidatePath("/admin/productos");
+  revalidatePath("/admin/rentabilidad");
   revalidatePath("/admin/inventario");
   revalidatePath("/admin/finanzas");
   revalidatePath("/admin/caja");

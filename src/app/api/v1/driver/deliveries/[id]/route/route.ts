@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DriverApiError, driverRoute, requireDriver } from "@/features/delivery/driver-api";
-import { computeDeliveryRoute, coordinates } from "@/features/delivery/google-routes";
+import {streetRoute} from "@/features/delivery/street-route";
+import { coordinates } from "@/features/delivery/google-routes";
 import { rateLimit } from "@/lib/rate-limit";
 
 const orderSchema = z.object({ status: z.string(), customer_address: z.string() });
@@ -27,11 +28,13 @@ export const GET = driverRoute(async (request, context: { params: Promise<{ id: 
 
   const { data: job, error } = await db.from("delivery_assignments")
     .select("order_id,version,orders!inner(status,customer_address)")
-    .eq("id", id).eq("status", "ASSIGNED").eq("courier_id", courier.id).neq("mode", "EXTERNAL_MANUAL").maybeSingle();
+    .is("orders.driver_handoff_at",null).eq("id", id).eq("status", "ASSIGNED").eq("courier_id", courier.id).neq("mode", "EXTERNAL_MANUAL").maybeSingle();
   if (error) throw error;
   if (!job) throw new DriverApiError(404, "DELIVERY_NOT_FOUND", "No encontramos el domicilio.");
   const order = orderSchema.parse(job.orders);
-  const target = order.status === "EN_CAMINO" ? "CUSTOMER" : "KITCHEN";
+  const target = "CUSTOMER";
+  const pickupAddress=process.env.DELIVERY_KITCHEN_MAPS_ADDRESS||"Calle 38 #24-38, barrio La Manuelita, Valledupar, Colombia";
+  const pin=await db.from("delivery_pins").select("latitude,longitude").eq("order_id",job.order_id).maybeSingle();
 
   const [quote, plan, location] = await Promise.all([
     db.from("delivery_quotes").select("latitude,longitude,kitchen_latitude,kitchen_longitude").eq("order_id", job.order_id).maybeSingle(),
@@ -42,25 +45,27 @@ export const GET = driverRoute(async (request, context: { params: Promise<{ id: 
   ]);
   const kitchen = point(quote.data?.kitchen_latitude, quote.data?.kitchen_longitude)
     ?? point(plan.data?.kitchen_latitude, plan.data?.kitchen_longitude);
-  const destination = target === "CUSTOMER" ? point(quote.data?.latitude, quote.data?.longitude) : kitchen;
-  const origin = point(location.data?.latitude, location.data?.longitude);
-  const address = target === "CUSTOMER" ? order.customer_address : process.env.DELIVERY_KITCHEN_MAPS_ADDRESS ?? "";
+  const destination=point(pin.data?.latitude,pin.data?.longitude)??point(quote.data?.latitude,quote.data?.longitude);
+  const body=request.method==="POST"?await request.json().catch(()=>null):null;
+  const origin=point(body?.latitude,body?.longitude)??point(location.data?.latitude,location.data?.longitude)??kitchen;
+  const address=order.customer_address+", Valledupar, Colombia";
   const fallback = {
+    pickupAddress,origin,destination,
+    warning:destination?null:"Sin pin del cliente. Verifica la dirección y abre el navegador.",
     target,
     navigationUrl: mapsLink(destination ? `${destination.latitude},${destination.longitude}` : address),
     distanceMeters: null,
     durationSeconds: null,
     encodedPolyline: null,
   };
-  if (!origin || !destination || !process.env.GOOGLE_MAPS_SERVER_KEY) return fallback;
-
-  const limit = await rateLimit(`delivery-route:${courier.id}`, { windowMs: 60_000, max: 2 }, { failClosed: true });
-  if (!limit.allowed) return fallback;
-  const route = await computeDeliveryRoute({ origin, destination, includePolyline: true }).catch(() => null);
-  if (!route) return fallback;
-
+  if (!origin || !destination || request.method!=="POST") return fallback;
+  const limit = await rateLimit("delivery-route:"+courier.id, { windowMs: 60_000, max: 3 }, { failClosed: true });
+  if (!limit.allowed) return {...fallback,warning:"Espera un minuto antes de recalcular."};
+  const route = await streetRoute(origin,destination).catch(() => null);
+  if (!route) return {...fallback,warning:"No se pudo trazar la ruta. Abre el navegador."};
   const fresh = await db.from("delivery_assignments").select("id").eq("id", id)
     .eq("version", job.version).eq("status", "ASSIGNED").eq("courier_id", courier.id).maybeSingle();
   if (!fresh.data) throw new DriverApiError(409, "STALE_ASSIGNMENT", "El domicilio cambió. Actualiza la lista.");
   return { ...fallback, ...route };
 });
+export const POST=GET;

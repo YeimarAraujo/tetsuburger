@@ -1,3 +1,5 @@
+import { readPages } from "@/features/finance/queries";
+import { listPackProfiles } from "@/features/inventory/pack-queries";
 import { InventoryReport } from "@/components/admin/inventory-report";
 import { StaffMeals } from "@/components/admin/staff-meals";
 import { InventoryTools } from "@/components/admin/inventory-tools";
@@ -36,6 +38,9 @@ export default async function InventoryPage({
     products,
     addons,
     meals,
+    profiles,
+    demand,
+    overrides,
   ] = await Promise.all([
     supabase.from("inventory_items").select("*").order("name"),
     supabase
@@ -83,6 +88,16 @@ export default async function InventoryPage({
       .select("id,employee,service_day,shift,product,portions,cost")
       .order("created_at", { ascending: false })
       .limit(12),
+    listPackProfiles(),
+    supabase.rpc("inventory_demand"),
+    readPages((a, b) =>
+      supabase
+        .from("product_consumptions")
+        .select("inventory_item_id")
+        .gt("unit_cost", 0)
+        .order("id")
+        .range(a, b),
+    ),
   ]);
 
   if (
@@ -99,9 +114,18 @@ export default async function InventoryPage({
     latestFull.data && !recent.some((row) => row.key === latestFull.data?.key)
       ? [...recent, latestFull.data]
       : recent;
+  const usage = new Map<string, number>(
+    (demand.data ?? []).map((d: { item_id: string; used: number }) => [
+      d.item_id,
+      Number(d.used),
+    ]),
+  );
   const items = ((itemsRes.data ?? []) as unknown as ItemRow[]).map((i) => ({
     ...i,
     barcode: i.barcode ?? null,
+    fixedRecipes: overrides.filter((x) => x.inventory_item_id === i.id).length,
+    profile: profiles.get(i.id),
+    used: demand.error ? undefined : (usage.get(i.id) ?? 0),
     lastCount: snapshots
       .find((s) =>
         s.value?.lines?.some(

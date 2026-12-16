@@ -5,7 +5,8 @@ import { kitchenPrefix, kitchenPeriodSchema, periodKey, recentKitchenPeriods, ty
 import { createClient } from "@/lib/supabase/server";
 import { listCourierSettlements, listPendingDeliveryCounts } from "@/features/couriers/queries";
 import { settlementTotals, pendingDeliveryCount } from "@/features/couriers/types";
-import { cashFlow, type Liquidity } from "./liquidity";
+import {reserveHistory} from "./reserves";
+import { cashFlow, type Movement, type Liquidity } from "./liquidity";
 
 export async function readPages<T>(fetchPage: (start: number, end: number) =>
   PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
@@ -18,10 +19,10 @@ export async function readPages<T>(fetchPage: (start: number, end: number) =>
   }
 }
 
-export async function getLiquidity(from: string, to: string, today: string): Promise<Liquidity> {
+export async function getLiquidity(from: string, to: string, today: string, existing?:Movement[]): Promise<Liquidity> {
   const db = await createClient();
   const [movements, settlements, counts] = await Promise.all([
-    readPages((start, end) => db.from("caja_movements")
+    existing ?? readPages((start, end) => db.from("caja_movements")
       .select("movement_date,tipo,bolsillo,amount,ref_type")
       .lte("movement_date", today).order("id").range(start, end)),
     listCourierSettlements(),
@@ -29,6 +30,7 @@ export async function getLiquidity(from: string, to: string, today: string): Pro
   ]);
   return {
     ...cashFlow(movements, from, to, today),
+    history:reserveHistory(movements,today),
     payable: settlements.settlements.reduce((sum, s) => sum + Math.max(0, settlementTotals(s).payable), 0),
     unsettled: Object.values(counts ?? {}).reduce((sum, days) => sum + pendingDeliveryCount(days, today), 0),
     unavailable: settlements.unavailable || !counts,
