@@ -11,7 +11,7 @@ export function AdminSectionNav({ section }: { section: AdminSectionKey }) {
   return (
     <nav
       aria-label="Secciones"
-      className="-mx-1 flex gap-1 overflow-x-auto pb-1"
+      className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl border bg-muted/70 p-1"
     >
       {ADMIN_SECTIONS[section].map((item, index) => {
         const active = pathname === item.href;
@@ -22,9 +22,9 @@ export function AdminSectionNav({ section }: { section: AdminSectionKey }) {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200",
+              "shrink-0 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-offset-[-3px]",
               active
-                ? "text-orange-500 bg-orange-500/5 after:absolute after:bottom-0 after:left-3 after:right-3 after:h-0.5 after:rounded-full after:bg-orange-500"
+                ? "bg-background text-foreground shadow-sm ring-1 ring-foreground/5"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground"
             )}
           >

@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,10 +7,10 @@ export async function RestaurantGuide() {
   const guide = await readFile(path.join(process.cwd(), "docs/gestion-gastronomica.md"), "utf8");
   const [intro, ...sections] = guide.trim().split(/\r?\n## /);
   return (
-    <section id="guia" className="scroll-mt-24">
+    <>
       <Card>
         <CardHeader>
-          <CardTitle>Guía de gestión gastronómica</CardTitle>
+          <CardTitle>Biblioteca de gestión gastronómica</CardTitle>
           <p className="text-xs text-muted-foreground">{intro.trim().split(/\r?\n/).at(-1)}</p>
         </CardHeader>
         <CardContent className="divide-y">
@@ -22,7 +23,7 @@ export async function RestaurantGuide() {
                   {body.map(line => line.startsWith("[") ? (
                     <div key={line} className="flex flex-wrap gap-3 text-xs">
                       {Array.from(line.matchAll(/\[([^\]]+)\]\((https:\/\/[^)]+)\)/g), ([, name, url]) => (
-                        <a key={url} className="underline underline-offset-4" href={url} target="_blank" rel="noreferrer">{name}</a>
+                        <a key={url} className="inline-flex items-center gap-1 rounded-full border bg-muted/60 px-3 py-2 font-medium hover:bg-primary/15" href={url} target="_blank" rel="noreferrer">{name}<ArrowUpRight className="size-3.5" aria-hidden /></a>
                       ))}
                     </div>
                   ) : <p key={line}>{line}</p>)}
@@ -32,6 +33,6 @@ export async function RestaurantGuide() {
           })}
         </CardContent>
       </Card>
-    </section>
+    </>
   );
 }

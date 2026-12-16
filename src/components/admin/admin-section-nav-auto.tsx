@@ -14,7 +14,7 @@ export function AdminSectionNavAuto({
 }: {
   exclude?: string[];
 } = {}) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
 
   if (exclude.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
     return null;
@@ -30,7 +30,7 @@ export function AdminSectionNavAuto({
   if (!section) return null;
 
   return (
-    <div className="border-b bg-background">
+    <div className="border-b bg-background/65 backdrop-blur-xl">
       <div className="mx-auto w-full max-w-6xl px-4 py-2 lg:px-6">
         <AdminSectionNav section={section} />
       </div>

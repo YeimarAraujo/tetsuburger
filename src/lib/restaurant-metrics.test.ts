@@ -40,6 +40,11 @@ it("clasifica solo alternativas comparables y avisa si el aporte es negativo", (
     dish("a", 30, 40), dish("b", 15, 40), dish("c", 30, 2), dish("d", 15, 2),
     dish("e", 9, 1), dish("f", 30, 0), dish("g", 30, 40, "Bebidas"),
   ]);
+  expect(result.get("b")?.meaning).toContain("Se vende bien, pero deja menos");
+  expect(result.get("c")?.meaning).toContain("Se vende poco, pero deja");
+  expect(result.get("d")?.meaning).toContain("Se vende poco y deja menos");
+  expect(result.get("e")?.meaning).toContain("Pierdes dinero");
+  for (const item of result.values()) expect(item.action.length).toBeGreaterThan(10);
   expect([...result.values()].map(v => v.label)).toEqual([
     "Estrella", "Caballo de batalla", "Enigma", "Baja rotación y aporte", "Sin aporte positivo",
   ]);

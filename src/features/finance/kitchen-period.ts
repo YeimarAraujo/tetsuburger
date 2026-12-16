@@ -29,6 +29,12 @@ export const kitchenPeriodSchema = z.object({
 
 export type KitchenPeriod = z.infer<typeof kitchenPeriodSchema>;
 export type KitchenHistory = {
+  partial?:boolean;
+  automaticOpening?:boolean;
+  unvalued?:boolean;
+  countedOpening?:number|null;
+  countedClosing?:number|null;
+  comparison?:{missing:number;theory:number|null;loss:number;staff:number;courtesy:number;estimate:boolean}|null;
   current: KitchenPeriod | null;
   version: string | null;
   previousClosing: number | null;
@@ -55,7 +61,7 @@ export function parseKitchenNumber(value: string) {
 export function initialKitchenValues(history: KitchenHistory, detectedLabor: number | null) {
   const saved = history.current;
   return [
-    saved ? saved.opening : history.previousClosing, saved?.purchases,
-    saved?.closing, saved ? saved.labor : detectedLabor, saved?.hours,
+    history.countedOpening ?? (saved ? saved.opening : history.previousClosing), saved?.purchases,
+    history.countedClosing ?? saved?.closing, saved ? saved.labor : detectedLabor, saved?.hours,
   ].map(value => value == null ? "" : String(value));
 }

@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export interface CogsResult {
+  incompleteSnapshot: boolean;
   map: Map<string, number>;
   missingCostCount: number;
 }
@@ -39,7 +40,7 @@ interface ItemRow {
  */
 export async function getCogsForOrders(orderIds: string[]): Promise<CogsResult> {
   const supabase = createAdminClient();
-  if (orderIds.length === 0) return { map: new Map(), missingCostCount: 0 };
+  if (orderIds.length === 0) return { map: new Map(), missingCostCount: 0, incompleteSnapshot: false };
 
   let snapshot = true;
   const rows: ItemRow[] = [];
@@ -102,7 +103,10 @@ export async function getCogsForOrders(orderIds: string[]): Promise<CogsResult> 
     map.set(r.order_id, (map.get(r.order_id) ?? 0) + (unit + addonsPerUnit) * qty);
   }
 
-  return { map, missingCostCount };
+  const incompleteSnapshot = !snapshot || orderIds.some(id => !map.has(id)) ||
+    rows.some(row => !(Number(row.unit_cost) > 0) ||
+      row.order_item_addons?.some(addon => addon.unit_cost == null));
+  return { map, missingCostCount, incompleteSnapshot };
 }
 
 /** Suma los valores de un mapa de COGS por pedido. */

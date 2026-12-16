@@ -1,9 +1,12 @@
 ﻿"use client";
 
-import type { KitchenHistory } from "@/features/finance/kitchen-period";
-import type { Purchase } from "@/features/finance/purchases";
-import { KitchenCosts } from "./kitchen-costs";
-import { laborExpenses, percent } from "@/lib/restaurant-metrics";
+import { BusinessStatusBadge } from "./business-status-badge";
+import { businessStatus } from "@/features/finance/business-status";
+
+import { ManagementGuide } from "./management-guide";
+import { managementInsights } from "@/features/finance/management-insights";
+import { summarizePurchases, type Purchase } from "@/features/finance/purchases";
+import { percent } from "@/lib/restaurant-metrics";
 
 import { LiquidityPanel } from "./liquidity-panel";
 import type { Liquidity } from "@/features/finance/liquidity";
@@ -26,7 +29,8 @@ interface Filters {
 }
 
 export function FinanzasManager({
-  kitchenHistory,
+  guide,
+  incompleteSnapshot,
   liquidity,
   orders,
   expenses,
@@ -36,7 +40,8 @@ export function FinanzasManager({
   missingCostCount,
   filters,
 }: {
-  kitchenHistory: KitchenHistory;
+  guide: React.ReactNode;
+  incompleteSnapshot: boolean;
   liquidity: Liquidity;
   orders: { id: string; status: string; total: number | string; subtotal: number | string; final_adjustment?: number | string | null; delivery_fee: number | string; delivery_fee_retained: boolean; payment_method: string | null; transfer_amount?: number | string | null; origin: string; created_at: string }[];
   expenses: { id: string; expense_date: string; amount: number | string; concept: string; category?: { name: string } | null; includedInProductCost?: boolean }[];
@@ -105,7 +110,7 @@ export function FinanzasManager({
     // Las compras de materia prima están implícitas en el costo de lo vendido
     // (no se restan por separado para evitar el doble conteo).
     const netProfit = sales - cogsTotal - expTotal;
-    const margin = sales > 0 ? ((netProfit / sales) * 100) : 0;
+
 
     return {
       deliveredOrdersCount: deliveredOrders.length,
@@ -116,7 +121,6 @@ export function FinanzasManager({
       includedInCost,
       prodCost,
       netProfit,
-      margin,
       missingCostCount,
       byMethod,
       mixedCount,
@@ -132,7 +136,6 @@ export function FinanzasManager({
   const expenseKeys = new Set(expenses.map(e => e.expense_date + "/" + Number(e.amount)));
   const possibleDuplicates = [...new Set(production.filter(p => expenseKeys.has(p.record_date + "/" + Number(p.total_cost)))
     .map(p => p.record_date + " · " + p.description + " · " + formatCOP(p.total_cost)))];
-  const payroll = laborExpenses(expenses);
   const dailyData = useMemo(() => {
     return closings.map((c) => ({
       date: c.closing_date,
@@ -150,13 +153,24 @@ export function FinanzasManager({
 
   function pushRange(from: string, to: string) {
     const q = new URLSearchParams({ from, to });
-    startTransition(() => router.push(`/admin/finanzas?${q.toString()}`));
+    startTransition(() => router.push(`/admin/finanzas${guide ? "/guia" : ""}?${q.toString()}`));
   }
 
   const exportHref = useMemo(() => {
     const q = new URLSearchParams({ from: filters.from, to: filters.to });
     return `/admin/export/finanzas?${q.toString()}`;
   }, [filters]);
+
+  const statusBadge = <BusinessStatusBadge status={businessStatus(stats.sales, stats.netProfit, liquidity.change, incompleteSnapshot)} />;
+
+  if (guide) return (
+    <ManagementGuide
+      period={filters.from + " – " + filters.to}
+      statusBadge={statusBadge}
+      filter={<DateRangeFilter from={filters.from} to={filters.to} onChange={pushRange} pending={isPending} />}
+      cards={managementInsights({ ...stats, incompleteSnapshot }, liquidity.change, summarizePurchases(production).count, possibleDuplicates.length)}
+    >{guide}</ManagementGuide>
+  );
 
   return (
     <>
@@ -180,10 +194,10 @@ export function FinanzasManager({
           ratio={percent(stats.deliveredOrdersCount, orders.length) + " de pedidos entregados"}
           value={formatCOP(stats.sales)}
           valueClassName="text-xl text-emerald-600"
-          caption={`Sin domicilios · ${stats.totalDelivered} pedidos entregados${stats.cancelled > 0 ? ` · ${stats.cancelled} cancelados` : ""}`}
+          caption={stats.totalDelivered + " entregados · " + stats.cancelled + " cancelados"}
           help={{
-            what: "Suma del valor neto de los productos (subtotal menos ajustes del valor final) de los pedidos ENTREGADOS en el período. No incluye domicilios (ni retenidos ni externos).",
-            formula: "Σ (subtotal − ajuste) · solo estado ENTREGADO",
+            what: "Es el valor neto de los productos entregados, sin cobrar el domicilio como venta.",
+            formula: "Sumamos los subtotales de " + stats.totalDelivered + " pedidos entregados y restamos los ajustes. El porcentaje compara esas entregas con los " + orders.length + " pedidos creados en el período.",
             suggestion: "Compara el número de pedidos entregados vs. creados para medir cuánto se pierde entre pedido y entrega.",
           }}
         />
@@ -195,10 +209,10 @@ export function FinanzasManager({
           label="Costo de lo vendido"
           value={formatCOP(stats.cogs)}
           valueClassName="text-xl text-fuchsia-600"
-          caption={stats.sales > 0 ? `${((stats.cogs / stats.sales) * 100).toFixed(1)}% de las ventas` : "—"}
+          ratio={percent(stats.cogs, stats.sales) + " de ventas"}
           help={{
-            what: "Valor de los insumos + empaque vendidos en el período, según el costo configurado por producto.",
-            formula: "Σ (cantidad vendida × costo del producto)",
+            what: "Es lo que costaron los productos y adicionales que entregaste, incluido el empaque.",
+            formula: "Sumamos el costo de cada unidad entregada. " + (stats.sales > 0 ? "Dividimos " + formatCOP(stats.cogs) + " entre " + formatCOP(stats.sales) + " en ventas para calcular el porcentaje." : "Sin ventas positivas no hay porcentaje."),
             suggestion: "Compara con el período previo y revisa el costo por porción, incluidos los empaques.",
           }}
         />
@@ -218,8 +232,8 @@ export function FinanzasManager({
               : undefined
           }
           help={{
-            what: "Suma de los gastos registrados dentro del período. Los de categorías que ya forman parte del costo de cada producto (Empaques) no se suman aquí para no restarlos dos veces.",
-            formula: "Σ monto · fecha en el filtro · sin categorías incluidas en el costo",
+            what: "Son los gastos de funcionamiento que se descuentan de la utilidad bruta.",
+            formula: "Sumamos los gastos del período y excluimos los ya incluidos en el costo vendido para evitar contarlos dos veces." + (stats.includedInCost > 0 ? " Se excluyeron " + formatCOP(stats.includedInCost) + "." : ""),
           }}
         />
 
@@ -233,7 +247,8 @@ export function FinanzasManager({
           ratio={percent(stats.prodCost, stats.sales) + " de ventas"}
           advice={stats.prodCost > stats.cogs ? "Las compras superan el costo vendido. Cuenta existencias y revisa mermas." : "Contrasta las compras con el inventario inicial y final."}
           help={{
-            what: "Valor de las compras registradas en Producción en el período. Las existencias sin consumir permanecen en inventario. Las compras no se descuentan otra vez.",
+            what: "Es el valor comprado para producción. Una parte puede seguir en inventario.",
+            formula: "Sumamos " + production.length + " registros de Producción del período. El porcentaje compara las compras con las ventas netas.",
           }}
         />
 
@@ -242,23 +257,24 @@ export function FinanzasManager({
           tileClassName={stats.netProfit >= 0 ? "bg-blue-500/10" : "bg-red-500/10"}
           iconClassName={stats.netProfit >= 0 ? "text-blue-600" : "text-red-600"}
           label="Utilidad operativa registrada"
+          status={statusBadge}
           value={formatCOP(stats.netProfit)}
           valueClassName={`text-xl ${stats.netProfit >= 0 ? "text-blue-600" : "text-red-600"}`}
           caption={
             stats.missingCostCount > 0 ? (
               <span className="inline-flex items-center gap-1 font-medium text-amber-700">
                 <AlertTriangle className="size-3.5" />
-                {stats.missingCostCount} producto{stats.missingCostCount > 1 ? "s" : ""} sin costo · Margen {stats.margin.toFixed(1)}%
+                {stats.missingCostCount} producto{stats.missingCostCount > 1 ? "s" : ""} sin costo · Margen provisional
               </span>
             ) : (
-              `Margen: ${stats.margin.toFixed(1)}%`
+              "Margen " + percent(stats.netProfit, stats.sales)
             )
           }
           help={{
-            what: "Lo que queda del período después de pagar el costo de lo vendido y los gastos operativos.",
-            formula: "Ingresos entregados − costo de lo vendido − gastos",
+            what: "Es la ganancia o pérdida de la operación registrada. No equivale al dinero disponible en caja.",
+            formula: formatCOP(stats.sales) + " en ventas − " + formatCOP(stats.cogs) + " de costo vendido − " + formatCOP(stats.expenses) + " en gastos = " + formatCOP(stats.netProfit) + "." + (stats.missingCostCount ? " Faltan costos por registrar." : ""),
             suggestion: stats.netProfit < 0
-              ? "Período en pérdida: revisa si las ventas alcanzan a cubrir costos + gastos fijos de la quincena."
+              ? "Período en pérdida: revisa si las ventas alcanzan a cubrir costos y gastos del período."
               : "Compara el margen registrado con tu objetivo en Rentabilidad. Revisa los costos faltantes.",
           }}
         />
@@ -288,9 +304,7 @@ export function FinanzasManager({
 
       <LiquidityPanel key={JSON.stringify(liquidity)} flow={liquidity} result={stats} />
 
-      <KitchenCosts key={[filters.from, filters.to, kitchenHistory.version].join("-")}
-        history={kitchenHistory} from={filters.from} to={filters.to}
-        sales={stats.sales} labor={payroll.amount} rows={production} possibleDuplicates={possibleDuplicates} categories={payroll.categories} />
+      <Button id="cocina" asChild><a href={"/admin/inventario?vista=costos&from="+filters.from+"&to="+filters.to+"#control-inventario"}>Food cost y personal del periodo</a></Button>
 
       {/* Desglose por método de pago */}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -447,7 +461,6 @@ export function FinanzasManager({
           )}
         </CardContent>
       </Card>
-
 
     </>
   );

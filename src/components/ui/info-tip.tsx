@@ -47,14 +47,14 @@ export function InfoTip({
             </p>
           ) : null}
           {content.what ? (
-            <p className="text-xs">{content.what}</p>
+            <p className="text-xs"><strong className="block">¿Qué significa?</strong>{content.what}</p>
           ) : null}
           {content.formula ? (
             <p className="text-[11px]">
-              <span className="font-medium">Cómo se calcula: </span>
-              <code className="rounded bg-background/15 px-1 py-0.5 font-mono text-[10px]">
+              <strong className="block">¿Cómo se obtiene?</strong>
+              <span className="text-xs">
                 {content.formula}
-              </code>
+              </span>
             </p>
           ) : null}
           {content.suggestion ? (

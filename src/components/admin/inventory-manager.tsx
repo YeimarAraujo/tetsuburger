@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { dailyItem } from "@/features/inventory/control";
 import { PurchaseCategory } from "./purchase-category";
 import { categoryLabel } from "@/features/finance/purchases";
 
@@ -8,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Loader2, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { createInventoryItem, updateInventoryItem, registerMovement } from "@/features/inventory/actions";
-import { formatCOP } from "@/lib/format";
+import { formatPaymentCOP } from "@/lib/format";
 import { BarcodeCameraButton } from "@/components/admin/barcode-camera";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,6 +27,11 @@ function normalize(text: string): string {
 }
 
 export interface ItemRow {
+  is_active:boolean;
+  updated_at:string;
+  storage_zone?:string;
+  daily_count?:boolean|null;
+  lastCount?:string;
   id: string;
   purchase_category: string | null;
   name: string;
@@ -101,9 +107,11 @@ export function InventoryManager({
 
     const fd = new FormData(e.currentTarget);
     const payload = {
+      daily_count:fd.get("daily_count")==="auto"?null:fd.get("daily_count")==="yes",
+      storage_zone:String(fd.get("storage_zone")??""),
       purchase_category: String(fd.get("purchase_category") ?? "") || null,
       name: String(fd.get("name") ?? ""),
-      unit: String(fd.get("unit") ?? "unidad"),
+      unit: editing?.unit ?? String(fd.get("unit") ?? "unidad"),
       current_stock: String(fd.get("current_stock") ?? "0"),
       min_stock: String(fd.get("min_stock") ?? "0"),
       cost: String(fd.get("cost") ?? "0"),
@@ -219,6 +227,10 @@ export function InventoryManager({
               key={item.id}
               className={`rounded-lg border bg-card p-3 ${low ? "border-amber-500/60" : ""}`}
             >
+              <div className="mb-2 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                <Badge variant="secondary">{dailyItem(item)?"Diario":"Semanal"}</Badge>
+                {item.lastCount?"Conteo · "+item.lastCount:"Sin conteo físico"}
+              </div>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-semibold leading-tight" title={item.name}>
@@ -259,7 +271,7 @@ export function InventoryManager({
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Costo/u</dt>
-                  <dd className="truncate text-sm font-semibold tabular-nums text-price">{formatCOP(item.cost)}</dd>
+                  <dd className="truncate text-sm font-semibold tabular-nums text-price">{formatPaymentCOP(item.cost)}</dd>
                 </div>
               </dl>
             </div>
@@ -306,7 +318,7 @@ export function InventoryManager({
                   </div>
                   <div className="text-right">
                     <p className={`text-sm font-bold ${m.movement_type === "SALIDA" ? "text-red-600" : "text-emerald-600"}`}>
-                      {m.movement_type === "SALIDA" ? "-" : "+"}{m.quantity}
+                      {m.movement_type === "SALIDA" ? "-" : m.quantity < 0 ? "" : "+"}{m.quantity}
                     </p>
                     <p className="text-[10px] text-muted-foreground">{m.movement_type}</p>
                   </div>
@@ -329,10 +341,18 @@ export function InventoryManager({
               <Input name="name" defaultValue={editing?.name ?? ""} required placeholder="Ej: Carne molida" />
             </div>
             <PurchaseCategory value={editing?.purchase_category} />
+            <label className="grid gap-2 text-sm">Cierre rápido diario
+              <select className="rounded-lg border bg-background p-2" name="daily_count" defaultValue={editing?.daily_count==null?"auto":editing.daily_count?"yes":"no"}>
+                <option value="auto">Automático según categoría</option>
+                <option value="yes">Incluir en el cierre rápido</option>
+                <option value="no">Solo conteo completo</option>
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm">Zona de almacenamiento<Input name="storage_zone" maxLength={50} placeholder="Ej. Nevera, congelador o despensa" defaultValue={editing?.storage_zone??""}/></label>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Unidad</Label>
-                <Select name="unit" defaultValue={editing?.unit || "und"}>
+                <Select disabled={!!editing} name="unit" defaultValue={editing?.unit || "unidad"}>
                   <SelectTrigger>
                     <SelectValue placeholder="Selecciona unidad" />
                   </SelectTrigger>
@@ -347,7 +367,7 @@ export function InventoryManager({
               </div>
               <div className="space-y-2">
                 <Label>Stock actual</Label>
-                <Input name="current_stock" type="number" min={0} step="any" defaultValue={editing?.current_stock ?? 0} />
+                <Input name="current_stock" readOnly={!!editing} title="Para cambiar existencias usa un movimiento o el conteo físico" type="number" min={0} step="any" defaultValue={editing?.current_stock ?? 0} />
               </div>
               <div className="space-y-2">
                 <Label>Stock mínimo</Label>
@@ -426,7 +446,7 @@ export function InventoryManager({
               </div>
               <div className="space-y-2">
                 <Label>Cantidad *</Label>
-                <Input name="quantity" type="number" min={0.1} step="any" required placeholder="0" />
+                <Input name="quantity" type="number" min={0} step="0.001" required placeholder="0" />
               </div>
             </div>
             <div className="space-y-2">

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { itemCategories } from "@/features/finance/purchases";
+import { reasons } from "./control";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -10,6 +11,8 @@ export interface ActionResult {
 }
 
 const inventoryItemSchema = z.object({
+  daily_count: z.boolean().nullable().optional(),
+  storage_zone: z.string().trim().max(50).default(""),
   purchase_category: z.enum(itemCategories).nullable().optional(),
   name: z.string().trim().min(2, "El nombre es obligatorio").max(60),
   unit: z.string().trim().max(30).default("unidad"),
@@ -20,18 +23,24 @@ const inventoryItemSchema = z.object({
     .string()
     .trim()
     .max(30, "El código es muy largo")
-    .refine((v) => v === "" || /^[0-9A-Za-z-]+$/.test(v), "Solo números, letras o guiones")
+    .refine(
+      (v) => v === "" || /^[0-9A-Za-z-]+$/.test(v),
+      "Solo números, letras o guiones",
+    )
     .default(""),
 });
 
 const movementSchema = z.object({
   inventory_item_id: z.string().uuid("Selecciona un insumo válido"),
+  loss_reason: z.enum(reasons).optional(),
   movement_type: z.enum(["ENTRADA", "SALIDA", "AJUSTE"]),
-  quantity: z.coerce.number().refine((n) => n !== 0, "La cantidad no puede ser 0"),
+  quantity: z.coerce.number().nonnegative(),
   reference: z.string().trim().max(200).default(""),
 });
 
-export async function createInventoryItem(input: unknown): Promise<ActionResult> {
+export async function createInventoryItem(
+  input: unknown,
+): Promise<ActionResult> {
   const parsed = inventoryItemSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0].message };
@@ -39,6 +48,8 @@ export async function createInventoryItem(input: unknown): Promise<ActionResult>
 
   const supabase = await createClient();
   const { error } = await supabase.from("inventory_items").insert({
+    daily_count: parsed.data.daily_count,
+    storage_zone: parsed.data.storage_zone,
     purchase_category: parsed.data.purchase_category,
     name: parsed.data.name,
     unit: parsed.data.unit,
@@ -49,7 +60,8 @@ export async function createInventoryItem(input: unknown): Promise<ActionResult>
   });
 
   if (error) {
-    if (error.code === "23505") return { error: "Ese código de barras ya existe" };
+    if (error.code === "23505")
+      return { error: "Ese código de barras ya existe" };
     return { error: "No se pudo crear el item" };
   }
   revalidatePath("/admin/inventario");
@@ -57,7 +69,10 @@ export async function createInventoryItem(input: unknown): Promise<ActionResult>
   return {};
 }
 
-export async function updateInventoryItem(id: string, input: unknown): Promise<ActionResult> {
+export async function updateInventoryItem(
+  id: string,
+  input: unknown,
+): Promise<ActionResult> {
   const parsed = inventoryItemSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0].message };
@@ -67,10 +82,10 @@ export async function updateInventoryItem(id: string, input: unknown): Promise<A
   const { error } = await supabase
     .from("inventory_items")
     .update({
+      daily_count: parsed.data.daily_count,
+      storage_zone: parsed.data.storage_zone,
       purchase_category: parsed.data.purchase_category,
       name: parsed.data.name,
-      unit: parsed.data.unit,
-      current_stock: parsed.data.current_stock,
       min_stock: parsed.data.min_stock,
       cost: parsed.data.cost,
       barcode: parsed.data.barcode || null,
@@ -78,7 +93,8 @@ export async function updateInventoryItem(id: string, input: unknown): Promise<A
     .eq("id", id);
 
   if (error) {
-    if (error.code === "23505") return { error: "Ese código de barras ya existe" };
+    if (error.code === "23505")
+      return { error: "Ese código de barras ya existe" };
     return { error: "No se pudo actualizar" };
   }
   revalidatePath("/admin/inventario");
@@ -88,7 +104,7 @@ export async function updateInventoryItem(id: string, input: unknown): Promise<A
 
 // Busca un insumo por código de barras (para el lector de Compras/Inventario).
 export async function findInventoryItemByBarcode(
-  barcode: string
+  barcode: string,
 ): Promise<{ id: string; name: string; cost: number } | null> {
   const code = barcode.trim();
   if (!code) return null;
@@ -112,41 +128,47 @@ export async function registerMovement(input: unknown): Promise<ActionResult> {
   const data = parsed.data;
   const supabase = await createClient();
 
-  const { error } = await supabase.from("inventory_movements").insert({
-    inventory_item_id: data.inventory_item_id,
-    movement_type: data.movement_type,
-    quantity: Math.abs(data.quantity),
-    reference: data.reference,
+  if (!data.quantity && data.movement_type !== "AJUSTE")
+    return { error: "Indica una cantidad positiva." };
+  const { error } = await supabase.rpc("inventory_operation", {
+    p: { ...data, kind: data.movement_type },
   });
+  if (error)
+    return {
+      error: "Movimiento rechazado. Revisa saldo, costo, categoría y cantidad.",
+    };
+  revalidatePath("/admin/inventario");
+  revalidatePath("/admin/finanzas");
+  return {};
+}
 
-  if (error) return { error: "No se pudo registrar el movimiento" };
-
-  const { data: item } = await supabase
-    .from("inventory_items")
-    .select("current_stock")
-    .eq("id", data.inventory_item_id)
-    .single();
-
-  if (item) {
-    let newStock = Number(item.current_stock);
-    switch (data.movement_type) {
-      case "ENTRADA":
-        newStock += Math.abs(data.quantity);
-        break;
-      case "SALIDA":
-        newStock -= Math.abs(data.quantity);
-        break;
-      case "AJUSTE":
-        newStock = Math.abs(data.quantity);
-        break;
-    }
-
-    await supabase
-      .from("inventory_items")
-      .update({ current_stock: Math.max(0, newStock) })
-      .eq("id", data.inventory_item_id);
-  }
-
+const countSchema = z.object({
+  day: z.iso.date(),
+  phase: z.enum(["opening", "quick", "closing"]),
+  lines: z.record(
+    z.uuid(),
+    z.object({
+      quantity: z.number().min(0).max(999999999.999),
+      expected: z.number(),
+      version: z.string().min(1),
+    }),
+  ),
+});
+export async function closeCount(input: unknown): Promise<ActionResult> {
+  const parsed = countSchema.safeParse(input);
+  if (!parsed.success)
+    return { error: "Revisa cantidades y fechas del conteo." };
+  const db = await createClient();
+  const { error } = await db.rpc("inventory_operation", {
+    p: { ...parsed.data, kind: "count" },
+  });
+  if (error)
+    return {
+      error:
+        error.code === "P0001"
+          ? error.message
+          : "No se pudo confirmar el conteo. Actualiza antes de reintentar.",
+    };
   revalidatePath("/admin/inventario");
   revalidatePath("/admin/finanzas");
   return {};

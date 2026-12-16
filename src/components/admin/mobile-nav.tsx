@@ -23,7 +23,7 @@ import {
 
 export function MobileNav({ badges }: { badges: AdminBadges }) {
   const [open, setOpen] = useState(false);
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -55,9 +55,9 @@ export function MobileNav({ badges }: { badges: AdminBadges }) {
                 onClick={() => setOpen(false)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
+                  "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
                   active
-                    ? "bg-primary text-primary-foreground"
+                    ? "bg-primary/15 text-foreground ring-1 ring-inset ring-primary/25 [&>svg]:text-orange-700 dark:[&>svg]:text-orange-300"
                     : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >

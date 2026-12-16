@@ -1,3 +1,4 @@
+import { WalletCards, ArrowUpRight, Target } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getBusinessCosts } from "@/features/rentabilidad/actions";
 import { fetchExpenses } from "@/features/finance/expenses";
@@ -96,12 +97,16 @@ export default async function RentabilidadPage() {
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 lg:p-6">
       <PageHeader
         title="Rentabilidad"
-        description="Costo completo por producto, precio sugerido y simulador con tus ventas y gastos reales"
-      />
-      <a className="inline-block text-sm font-medium underline underline-offset-4"
+        description="Calcula costos, ajusta precios y simula tu margen por producto."
+      >
+        <div className="flex flex-wrap gap-2">
+          <a className="admin-action" href="/admin/rentabilidad/equilibrio"><Target aria-hidden /> Punto de equilibrio</a>
+        <a className="admin-action"
         href={`/admin/finanzas?from=${from30}&to=${today}`}>
-        Ver utilidad, flujo de efectivo y retiro disponible en Finanzas
-      </a>
+        <WalletCards aria-hidden /> Ver utilidad, caja y retiros <ArrowUpRight aria-hidden />
+        </a>
+        </div>
+      </PageHeader>
       <RentabilidadManager
         products={products}
         addons={addons}

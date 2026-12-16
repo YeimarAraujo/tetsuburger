@@ -1,3 +1,4 @@
+import "@/components/admin/admin-surface.css";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { Geist_Mono } from "next/font/google";
@@ -72,7 +73,7 @@ export default async function AdminLayout({
 
   return (
     <div
-      className={`${geistMono.variable} flex min-h-screen bg-muted/40`}
+      className={`${geistMono.variable} admin-surface flex min-h-screen`}
     >
       {/* Sidebar escritorio */}
       <aside className="sticky top-0 hidden h-screen w-60 flex-col border-r bg-background md:flex">
@@ -112,7 +113,7 @@ export default async function AdminLayout({
         </form>
       </div>
 
-      <main className="flex-1 pt-14 md:pt-0">
+      <main className="min-w-0 flex-1 pt-14 md:pt-0">
         <AdminSectionNavAuto exclude={["/admin/pedidos"]} />
         {children}
       </main>
