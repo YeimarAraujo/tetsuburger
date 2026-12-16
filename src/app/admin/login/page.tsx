@@ -7,7 +7,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ acceso?: string }>;
+}) {
+  const { acceso } = await searchParams;
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">
       <div className="w-full max-w-sm space-y-4">
@@ -19,6 +24,17 @@ export default function LoginPage() {
         </div>
 
         <div className="rounded-xl border bg-background p-6 shadow-sm">
+          {acceso === "perfil" && (
+            <p role="alert" className="mb-4 text-sm">
+              Esta cuenta no tiene acceso al panel. Si eres domiciliario, ingresa
+              desde la app Tetsu Delivery. Para acceder al panel, usa una cuenta de operador.
+            </p>
+          )}
+          {acceso === "verificacion" && (
+            <p role="alert" className="mb-4 text-sm">
+              No pudimos verificar tus permisos. Vuelve a iniciar sesión.
+            </p>
+          )}
           <LoginForm />
         </div>
       </div>

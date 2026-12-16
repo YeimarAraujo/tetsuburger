@@ -36,14 +36,15 @@ export default async function AdminLayout({
 
   // Exige perfil de staff (fila en profiles). Un usuario de Auth sin perfil no
   // puede entrar al panel ni invocar sus server actions.
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id")
     .eq("id", user.id)
     .maybeSingle();
 
+  if (profileError) redirect("/admin/login?acceso=verificacion");
   if (!profile) {
-    redirect("/admin/login");
+    redirect("/admin/login?acceso=perfil");
   }
 
   const [reviewsRes, pqrRes, inventoryRes] = await Promise.all([

@@ -8,7 +8,7 @@ import {
 } from "@/components/admin/rentabilidad/rentabilidad-manager";
 import { PageHeader } from "@/components/admin/page-header";
 import { bogotaToday } from "@/lib/bogota";
-import { addDays, parseSalesReport, suggestFixedCosts } from "@/lib/sales-analytics";
+import { addDays, splitExpenses, parseSalesReport, suggestFixedCosts } from "@/lib/sales-analytics";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +82,7 @@ export default async function RentabilidadPage() {
     };
   });
 
+  const expenses30 = splitExpenses(expenses.filter(e => e.expense_date >= from30)).operating;
   const suggestion = suggestFixedCosts(
     expenses.map((e) => ({
       category: e.category?.name ?? null,
@@ -97,13 +98,17 @@ export default async function RentabilidadPage() {
         title="Rentabilidad"
         description="Costo completo por producto, precio sugerido y simulador con tus ventas y gastos reales"
       />
+      <a className="inline-block text-sm font-medium underline underline-offset-4"
+        href={`/admin/finanzas?from=${from30}&to=${today}`}>
+        Ver utilidad, flujo de efectivo y retiro disponible en Finanzas
+      </a>
       <RentabilidadManager
         products={products}
         addons={addons}
         initialConfig={initialConfig}
         real={
           report
-            ? { sales30: report.totals.sales, cost30: report.totals.cost, orders30: report.totals.orders }
+            ? { sales30: report.totals.sales, cost30: report.totals.cost, orders30: report.totals.orders, expenses30 }
             : null
         }
         suggestion={suggestion}

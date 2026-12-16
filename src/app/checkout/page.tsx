@@ -26,17 +26,12 @@ export default async function CheckoutPage() {
     (settingsRows ?? []).map((r) => [r.key, r.value])
   ) as Record<string, unknown>;
 
-  const deliveryFee = Number(settings.delivery_fee ?? 0);
-  const deliveryFeeAconvenir = settings.delivery_fee_a_convenir === true;
-
   return (
     <div className="flex min-h-screen flex-col bg-muted/40">
       <Header />
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8">
 
         <CheckoutForm
-          deliveryFee={deliveryFee}
-          deliveryFeeAconvenir={deliveryFeeAconvenir}
           dynamicPricing={isDynamicPricingEnabled(settings)}
           promos={promos}
         />

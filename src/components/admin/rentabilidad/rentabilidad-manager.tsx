@@ -72,6 +72,7 @@ interface RealData {
   sales30: number;
   cost30: number;
   orders30: number;
+  expenses30: number;
 }
 
 function num(v: string): number {
@@ -187,7 +188,8 @@ export function RentabilidadManager({
   );
   const grossReal = real ? real.sales30 - real.cost30 : 0;
   const commissionsReal = real ? real.sales30 * input.comisionPct + real.orders30 * input.comisionFija : 0;
-  const netReal = grossReal - commissionsReal - fijosTotales;
+  const simulated = grossReal - commissionsReal - fijosTotales;
+  const netReal = grossReal - (real?.expenses30 ?? 0);
 
   async function applyPrice(p: RentabilidadRow, precio: number) {
     if (precio <= 0) {
@@ -360,13 +362,14 @@ export function RentabilidadManager({
                 icon={Wallet}
                 tileClassName={netReal >= 0 ? "bg-emerald-500/10" : "bg-red-500/10"}
                 iconClassName={netReal >= 0 ? "text-emerald-600" : "text-red-600"}
-                label="Utilidad neta estimada (30 días)"
+                label="Utilidad operativa registrada (30 días)"
                 value={formatCOP(netReal)}
                 valueClassName={netReal >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}
-                caption={`Ganancia bruta ${formatCOP(grossReal)} − fijos − comisiones`}
+                caption={`Ganancia bruta ${formatCOP(grossReal)} − gastos ${formatCOP(real.expenses30)}`}
                 help={{
-                  what: "Lo que dejaron tus ventas reales del último mes después del costo de lo vendido, las comisiones y los costos fijos que escribiste aquí.",
-                  formula: "ventas − costo de lo vendido − comisiones − costos fijos",
+                  what: "Ventas de productos entregados menos costo de venta y gastos registrados. Incluye las comisiones solo si se registraron como gastos.",
+                  formula: "ventas − costo de lo vendido − gastos operativos",
+                  suggestion: "Simulación con los fijos y comisiones del formulario: " + formatCOP(simulated),
                 }}
               />
             ) : null}

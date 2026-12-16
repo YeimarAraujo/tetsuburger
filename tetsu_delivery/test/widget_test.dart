@@ -52,6 +52,22 @@ void main() {
     expect(delivery.address, 'Dirección de prueba');
   });
 
+  test('Solo una transferencia en camino se cierra desde el móvil', () {
+    for (final method in ['EFECTIVO', 'MIXTO', 'TRANSFERENCIA', null]) {
+      for (final state in ['LISTO', 'EN_CAMINO']) {
+        final order = Delivery.fromJson({
+          ...offer,
+          'order_status': state,
+          'payment_method': method,
+        }, active: true);
+        expect(
+          order.canCompleteInApp,
+          method == 'TRANSFERENCIA' && state == 'EN_CAMINO',
+        );
+      }
+    }
+  });
+
   test('Los importes se muestran como pesos enteros', () {
     expect(money(6500), r'$6.500');
     expect(money(null), 'Tarifa pendiente');

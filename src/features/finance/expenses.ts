@@ -1,3 +1,4 @@
+import { readPages } from "./queries";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export interface ExpenseWithCategory {
@@ -23,25 +24,16 @@ interface RawExpense {
     | null;
 }
 
-/**
- * Gastos del período con su categoría. Si la migración 0033 no está aplicada
- * (sin included_in_product_cost), todas las categorías cuentan como gasto.
- */
+/** Gastos paginados con la clasificación del costo de producto. */
 export async function fetchExpenses(
   supabase: SupabaseClient,
   from: string,
   to: string
 ): Promise<ExpenseWithCategory[]> {
-  const query = (category: string) =>
-    supabase
-      .from("expenses")
-      .select(`id, expense_date, amount, concept, expense_category_id, category:expense_categories(${category})`)
-      .gte("expense_date", from)
-      .lte("expense_date", to)
-      .order("expense_date", { ascending: false });
-
-  const withFlag = await query("name, included_in_product_cost");
-  const rows = withFlag.error ? (await query("name")).data : withFlag.data;
+  const rows = await readPages((start, end) => supabase.from("expenses")
+    .select("id, expense_date, amount, concept, expense_category_id, category:expense_categories(name,included_in_product_cost)")
+    .gte("expense_date", from).lte("expense_date", to)
+    .order("expense_date", { ascending: false }).order("id").range(start, end));
 
   return ((rows ?? []) as unknown as RawExpense[]).map((e) => {
     const cat = Array.isArray(e.category) ? e.category[0] ?? null : e.category ?? null;

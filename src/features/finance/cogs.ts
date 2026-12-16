@@ -45,33 +45,40 @@ export async function getCogsForOrders(orderIds: string[]): Promise<CogsResult> 
   const rows: ItemRow[] = [];
 
   for (const ids of chunks(orderIds, CHUNK)) {
-    const res = snapshot
-      ? await supabase
-          .from("order_items")
+    if (snapshot) {
+      let offset = 0;
+      while (true) {
+        const { data, error } = await supabase.from("order_items")
           .select("order_id, product_id, quantity, unit_cost, order_item_addons(unit_cost, quantity, target, components_qty)")
-          .in("order_id", ids)
-      : null;
-
-    if (res && !res.error) {
-      rows.push(...((res.data ?? []) as unknown as ItemRow[]));
-      continue;
+          .in("order_id", ids).order("id").range(offset, offset + 499);
+        if (error) {
+          if (offset === 0 && error.code === "42703") { snapshot = false; break; }
+          throw new Error("No se pudo consultar el costo de las ventas.");
+        }
+        rows.push(...(data as unknown as ItemRow[]));
+        offset += data.length;
+        if (data.length < 500) break;
+      }
+      if (snapshot) continue;
     }
 
     // Columna inexistente (migración 0033 sin aplicar): consulta anterior.
     snapshot = false;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("order_items")
       .select("order_id, product_id, quantity")
       .in("order_id", ids);
+    if (error) throw new Error("No se pudo consultar el detalle de ventas.");
     rows.push(...((data ?? []) as unknown as ItemRow[]));
   }
 
   const productIds = [
-    ...new Set(rows.map((r) => r.product_id).filter((id): id is string => Boolean(id))),
+    ...new Set(rows.filter(r => !Number(r.unit_cost)).map((r) => r.product_id).filter((id): id is string => Boolean(id))),
   ];
   const costById = new Map<string, number>();
   for (const ids of chunks(productIds, CHUNK)) {
-    const { data: products } = await supabase.from("products").select("id, cost").in("id", ids);
+    const { data: products, error } = await supabase.from("products").select("id, cost").in("id", ids);
+    if (error) throw new Error("No se pudo consultar el costo de los productos.");
     for (const p of products ?? []) costById.set(p.id, Number(p.cost) || 0);
   }
 

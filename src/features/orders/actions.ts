@@ -1,6 +1,8 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
+import { direccionConBarrio, obtenerBarrio } from "@/features/delivery/barrios";
+import { resolverDomicilio } from "@/features/delivery/comunas";
 import { z } from "zod";
 import { site } from "@/config/site";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -34,6 +36,7 @@ const customerSchema = z.object({
     .string()
     .trim()
     .regex(PHONE_RE, CHECKOUT_MESSAGES.phone),
+  barrio: z.string().optional(),
   customer_address: z.string().trim().max(200).default(""),
   delivery_type: z.enum(["DOMICILIO", "RECOGIDA"]).default("DOMICILIO"),
   notes: z.string().trim().max(300).default(""),
@@ -131,7 +134,6 @@ export async function placeOrder(
   }
 
   const customer = parsedCustomer.data;
-  const settingsDeliveryFee = Number(settings.delivery_fee ?? 0);
   const isDelivery = customer.delivery_type === "DOMICILIO";
 
   // Promociones por monto (domicilio gratis / regalo sorpresa): se deciden aquí,
@@ -142,14 +144,19 @@ export async function placeOrder(
     lines: built.lines,
   });
 
+  const barrio = isDelivery ? obtenerBarrio(customer.barrio) : undefined;
+  if (isDelivery && !barrio) return { error: "Selecciona un barrio de la lista." };
+  const address = barrio ? direccionConBarrio(customer.customer_address, barrio.nombre) : customer.customer_address;
+  if (address.length > 200) return { error: "Acorta la dirección de entrega." };
+
   let orderQuote: { id: string; sessionHash: string; addressHash: string } | undefined;
   let quote: { fee: number | null } | null = null;
-  if (isDelivery && (isDynamicPricingEnabled(settings) || customer.delivery_quote)) {
+  if (isDelivery && isDynamicPricingEnabled(settings)) {
     const session = quoteSessionSchema.safeParse((await cookies()).get(QUOTE_COOKIE)?.value);
     if (!attempt || !customer.delivery_quote || !session.success) {
       return { error: "Cotiza el domicilio antes de confirmar." };
     }
-    orderQuote = { id: customer.delivery_quote, ...quoteCredentials(session.data, customer.customer_address) };
+    orderQuote = { id: customer.delivery_quote, ...quoteCredentials(session.data, address) };
     try {
       quote = await loadCheckoutQuote(orderQuote.id, orderQuote);
     } catch {
@@ -157,9 +164,9 @@ export async function placeOrder(
     }
     if (!quote) return { error: "Cotiza el domicilio de nuevo antes de confirmar." };
   }
-  const deliveryFeePending = isDelivery && !promo.freeDelivery
-    && (quote ? quote.fee === null : settings.delivery_fee_a_convenir === true);
-  const deliveryFee = isDelivery && !promo.freeDelivery && !deliveryFeePending ? quote?.fee ?? settingsDeliveryFee : 0;
+  const rate = quote ? quote.fee : barrio?.tarifa ?? null;
+  const { fee: deliveryFee, pending: deliveryFeePending } =
+    resolverDomicilio(isDelivery, promo.freeDelivery, rate);
   const total = subtotal + deliveryFee;
 
   const persisted = await persistOrder({
@@ -176,7 +183,7 @@ export async function placeOrder(
     customerName: customer.customer_name,
     customerPhone: customer.customer_phone,
     // En recolecta la dirección se guarda como referencia (no se descarta).
-    customerAddress: customer.customer_address,
+    customerAddress: address,
     notes: customer.notes,
     deliveryType: isDelivery ? "DOMICILIO" : "RECOGIDA",
     paymentMethod: customer.payment_method,
@@ -219,7 +226,7 @@ export async function placeOrder(
     paymentMethod: customer.payment_method,
     name: customer.customer_name,
     phone: customer.customer_phone,
-    address: isDelivery ? customer.customer_address : "",
+    address: isDelivery ? address : "",
     notes: customer.notes,
     deliveryType: isDelivery ? "DOMICILIO" : "RECOGIDA",
     freeDelivery: promo.freeDelivery,

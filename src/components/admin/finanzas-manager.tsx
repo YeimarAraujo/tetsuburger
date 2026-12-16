@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { LiquidityPanel } from "./liquidity-panel";
+import type { Liquidity } from "@/features/finance/liquidity";
 import { useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, DollarSign, Download, Package, TrendingDown, TrendingUp, Wallet } from "lucide-react";
@@ -19,6 +21,7 @@ interface Filters {
 }
 
 export function FinanzasManager({
+  liquidity,
   orders,
   expenses,
   production,
@@ -27,6 +30,7 @@ export function FinanzasManager({
   missingCostCount,
   filters,
 }: {
+  liquidity: Liquidity;
   orders: { id: string; status: string; total: number | string; subtotal: number | string; final_adjustment?: number | string | null; delivery_fee: number | string; delivery_fee_retained: boolean; payment_method: string | null; transfer_amount?: number | string | null; origin: string; created_at: string }[];
   expenses: { id: string; expense_date: string; amount: number | string; concept: string; category?: { name: string } | null; includedInProductCost?: boolean }[];
   production: { id: string; record_date: string; total_cost: number | string }[];
@@ -90,7 +94,7 @@ export function FinanzasManager({
       expByCategory[cat] = (expByCategory[cat] || 0) + Number(e.amount);
     });
 
-    // Utilidad neta = ventas entregadas − costo de lo vendido − gastos.
+    // Utilidad operativa registrada = ventas entregadas − costo de lo vendido − gastos.
     // Las compras de materia prima están implícitas en el costo de lo vendido
     // (no se restan por separado para evitar el doble conteo).
     const netProfit = sales - cogsTotal - expTotal;
@@ -222,7 +226,7 @@ export function FinanzasManager({
           icon={Wallet}
           tileClassName={stats.netProfit >= 0 ? "bg-blue-500/10" : "bg-red-500/10"}
           iconClassName={stats.netProfit >= 0 ? "text-blue-600" : "text-red-600"}
-          label="Utilidad neta"
+          label="Utilidad operativa registrada"
           value={formatCOP(stats.netProfit)}
           valueClassName={`text-xl ${stats.netProfit >= 0 ? "text-blue-600" : "text-red-600"}`}
           caption={
@@ -244,6 +248,8 @@ export function FinanzasManager({
           }}
         />
       </div>
+
+      <LiquidityPanel key={JSON.stringify(liquidity)} flow={liquidity} result={stats} />
 
       {/* Desglose por método de pago */}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -404,12 +410,12 @@ export function FinanzasManager({
       {/* Fórmula */}
       <Card className="border-dashed">
         <CardContent className="py-4 text-center text-sm text-muted-foreground">
-          <p className="font-medium">Fórmula de utilidad neta</p>
+          <p className="font-medium">Fórmula de utilidad operativa</p>
           <p className="mt-1">
             <span className="text-emerald-600">Ventas de productos entregados (sin domis)</span> −{" "}
             <span className="text-fuchsia-600">Costo de lo vendido</span> −{" "}
             <span className="text-red-600">Gastos operativos</span> ={" "}
-            <span className="font-bold text-blue-600">Utilidad neta</span>
+            <span className="font-bold text-blue-600">Utilidad operativa registrada</span>
           </p>
           <p className="mt-1 text-[11px]">
             Las compras de materia prima y los gastos en empaques ya están dentro

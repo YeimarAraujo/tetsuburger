@@ -1,5 +1,8 @@
 "use client";
 
+import { BarrioSelect } from "@/components/barrio-select";
+import { direccionConBarrio, normalizar, obtenerBarrio } from "@/features/delivery/barrios";
+import { resolverDomicilio } from "@/features/delivery/comunas";
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -50,13 +53,9 @@ type CheckoutQuote = {
 };
 
 export function CheckoutForm({
-  deliveryFee,
-  deliveryFeeAconvenir,
   dynamicPricing = false,
   promos = [],
 }: {
-  deliveryFee: number;
-  deliveryFeeAconvenir?: boolean;
   dynamicPricing?: boolean;
   promos?: PublicPromotion[];
 }) {
@@ -76,9 +75,10 @@ export function CheckoutForm({
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [barrio, setBarrio] = useState("");
   const [address, setAddress] = useState("");
   const [zones, setZones] = useState<CheckoutZone[]>([]);
-  const [zoneId, setZoneId] = useState("");
+  const zoneId = zones.find((zone) => normalizar(zone.name) === normalizar(barrio))?.id ?? "";
   const [point, setPoint] = useState<DeliveryPoint | undefined>();
   const [showMap, setShowMap] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -146,7 +146,7 @@ export function CheckoutForm({
         signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address, zoneId: zoneId || null, destination: point }),
+        body: JSON.stringify({ address: direccionConBarrio(address, barrio), zoneId: zoneId || null, destination: point }),
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
@@ -173,10 +173,11 @@ export function CheckoutForm({
   const isDelivery = deliveryType === "DOMICILIO";
   // Promoción por monto: el servidor es quien decide; aquí solo se anticipa.
   const freeDelivery = unlockedBenefits(promos, subtotal, deliveryType).freeDelivery;
-  const pendingDeliveryFee = isDelivery && !freeDelivery
-    && (dynamicPricing ? !quote || quote.fee === null : deliveryFeeAconvenir);
-  const fee = isDelivery && !pendingDeliveryFee && !freeDelivery
-    ? (dynamicPricing ? quote?.fee ?? 0 : deliveryFee) : 0;
+  const needsBarrio = isDelivery && !barrio;
+  const deliveryFee = obtenerBarrio(barrio)?.tarifa ?? null;
+  const { fee, pending: pendingDeliveryFee } = resolverDomicilio(
+    isDelivery, freeDelivery, dynamicPricing ? quote?.fee ?? null : deliveryFee,
+  );
   const total = subtotal + fee;
 
   if (items.length === 0 && !submitting) {
@@ -209,6 +210,7 @@ export function CheckoutForm({
       toast.error("Completa la verificación de seguridad antes de continuar.");
       return;
     }
+    if (needsBarrio) return;
     if (dynamicPricing && isDelivery && !quote) {
       setQuoteMessage("Consulta el valor del domicilio antes de confirmar.");
       return;
@@ -221,6 +223,7 @@ export function CheckoutForm({
       customer_phone: String(formData.get("customer_phone") ?? ""),
       customer_address: String(formData.get("customer_address") ?? ""),
       delivery_type: deliveryType,
+      barrio: isDelivery ? barrio : undefined,
       notes: String(formData.get("notes") ?? ""),
       payment_method: paymentMethod,
       accepted_terms: true,
@@ -397,17 +400,20 @@ export function CheckoutForm({
                     ? "¡Gratis!"
                     : dynamicPricing
                       ? "Cotiza con tu dirección"
-                    : deliveryFeeAconvenir
-                      ? "Valor a convenir"
-                      : deliveryFee > 0
-                        ? `+ ${formatCOP(deliveryFee)}`
-                        : "Sin costo",
+                      : "Según tu barrio",
                   Icon: Truck,
                 },
                 { value: "RECOGIDA", label: "Pasar a recoger", hint: "Sin costo", Icon: MapPin },
               ]}
             />
 
+            {isDelivery && (
+              <BarrioSelect value={barrio} onChange={(nombre) => {
+                setBarrio(nombre);
+                setPoint(undefined);
+                resetQuote();
+              }} />
+            )}
             <Field
               id="customer_address"
               label={isDelivery ? "Dirección de domicilio" : "Dirección"}
@@ -421,11 +427,11 @@ export function CheckoutForm({
                 autoComplete="street-address"
                 placeholder={
                   isDelivery
-                    ? "Calle 00 #00-00, barrio, apto/torre"
+                    ? "Calle 00 #00-00, apto/torre"
                     : "Solo si quieres dejar una referencia"
                 }
                 required={isDelivery}
-                maxLength={200}
+                maxLength={isDelivery && barrio ? 200 - direccionConBarrio("", barrio).length : 200}
                 aria-invalid={Boolean(errors.customer_address)}
                 aria-describedby={errors.customer_address ? "customer_address-error" : undefined}
                 value={address}
@@ -440,16 +446,6 @@ export function CheckoutForm({
 
             {dynamicPricing && isDelivery && (
               <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
-                <Label htmlFor="delivery_zone">Barrio de entrega</Label>
-                <select
-                  id="delivery_zone"
-                  value={zoneId}
-                  onChange={(event) => { setZoneId(event.target.value); resetQuote(); }}
-                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                >
-                  <option value="">Mi barrio requiere revisión</option>
-                  {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
-                </select>
                 <p className="text-xs text-muted-foreground">Comparte tu ubicación si estás en la dirección de entrega.</p>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" onClick={locateDeliveryPoint} disabled={locating || quoting}>
@@ -482,7 +478,7 @@ export function CheckoutForm({
                     onChange={(value) => { setPoint(value); resetQuote(); }}
                   />
                 )}
-                <Button type="button" variant="secondary" onClick={requestQuote} disabled={quoting || locating || submitting}>
+                <Button type="button" variant="secondary" onClick={requestQuote} disabled={!barrio || quoting || locating || submitting}>
                   {quoting ? "Consultando…" : point ? "Confirmar punto y cotizar" : "Cotizar domicilio"}
                 </Button>
                 <div aria-live="polite" className="text-sm">
@@ -575,7 +571,7 @@ export function CheckoutForm({
           ) : pendingDeliveryFee ? (
             <div className="flex justify-between text-sm text-muted-foreground">
               <span>Domicilio</span>
-              <span className="font-medium">{dynamicPricing && !quote ? "Por cotizar" : "Valor a convenir"}</span>
+              <span className="font-medium">{needsBarrio ? "Elige tu barrio" : dynamicPricing && !quote ? "Por cotizar" : "Valor a convenir"}</span>
             </div>
           ) : fee > 0 ? (
             <div className="flex justify-between text-sm text-muted-foreground">
@@ -605,10 +601,10 @@ export function CheckoutForm({
               ? freeDelivery
                 ? "Por tu compra el domicilio va por nuestra cuenta, sin costo para ti."
                 : pendingDeliveryFee
-                  ? "El valor del domicilio está sujeto a cambios según tu zona, la distancia y la hora. Lo confirmamos contigo por WhatsApp antes de enviar tu pedido. No está incluido en el total."
+                  ? needsBarrio ? "Selecciona el barrio para ver el total con domicilio." : "El domicilio aún no está incluido. Confirmaremos el valor por WhatsApp antes del envío."
                   : dynamicPricing
                     ? "El total incluye el domicilio cotizado."
-                    : "El domicilio se confirma por WhatsApp según distancia y hora."
+                    : "El total incluye la tarifa de tu barrio."
               : "Te avisaremos por WhatsApp para que puedas pasar a recoger tu pedido."}
           </div>
         </CardContent>
@@ -628,6 +624,7 @@ export function CheckoutForm({
         disabled={
           submitting ||
           isPending ||
+          needsBarrio ||
           (dynamicPricing && isDelivery && (!quote || quoting)) ||
           (turnstileEnabled && !turnstileToken)
         }

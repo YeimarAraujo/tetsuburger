@@ -55,6 +55,9 @@ class Delivery {
   final num? cash;
   final DateTime? deliveredAt;
 
+  bool get requiresOperator => paymentMethod != 'TRANSFERENCIA';
+  bool get canCompleteInApp => onTheWay && !requiresOperator;
+
   bool get onTheWay => orderStatus == 'EN_CAMINO' || status == 'EN_CAMINO';
 }
 
