@@ -1,5 +1,10 @@
 ﻿"use client";
 
+import type { KitchenHistory } from "@/features/finance/kitchen-period";
+import type { Purchase } from "@/features/finance/purchases";
+import { KitchenCosts } from "./kitchen-costs";
+import { laborExpenses, percent } from "@/lib/restaurant-metrics";
+
 import { LiquidityPanel } from "./liquidity-panel";
 import type { Liquidity } from "@/features/finance/liquidity";
 import { useMemo, useTransition } from "react";
@@ -21,6 +26,7 @@ interface Filters {
 }
 
 export function FinanzasManager({
+  kitchenHistory,
   liquidity,
   orders,
   expenses,
@@ -30,10 +36,11 @@ export function FinanzasManager({
   missingCostCount,
   filters,
 }: {
+  kitchenHistory: KitchenHistory;
   liquidity: Liquidity;
   orders: { id: string; status: string; total: number | string; subtotal: number | string; final_adjustment?: number | string | null; delivery_fee: number | string; delivery_fee_retained: boolean; payment_method: string | null; transfer_amount?: number | string | null; origin: string; created_at: string }[];
   expenses: { id: string; expense_date: string; amount: number | string; concept: string; category?: { name: string } | null; includedInProductCost?: boolean }[];
-  production: { id: string; record_date: string; total_cost: number | string }[];
+  production: Purchase[];
   closings: { id: string; closing_date: string; orders_count: number; sales_total: number | string; expenses_total: number | string; estimated_profit: number | string; details?: Record<string, unknown> | null }[];
   cogsTotal: number;
   missingCostCount: number;
@@ -122,6 +129,10 @@ export function FinanzasManager({
   // Utilidad diaria (solo días con cierre)
   // Los cierres creados antes de la fórmula con costo de lo vendido no traen
   // cogs_total; se marcan para mostrar una nota (históricos inmutables).
+  const expenseKeys = new Set(expenses.map(e => e.expense_date + "/" + Number(e.amount)));
+  const possibleDuplicates = [...new Set(production.filter(p => expenseKeys.has(p.record_date + "/" + Number(p.total_cost)))
+    .map(p => p.record_date + " · " + p.description + " · " + formatCOP(p.total_cost)))];
+  const payroll = laborExpenses(expenses);
   const dailyData = useMemo(() => {
     return closings.map((c) => ({
       date: c.closing_date,
@@ -166,6 +177,7 @@ export function FinanzasManager({
           tileClassName="bg-emerald-500/10"
           iconClassName="text-emerald-600"
           label="Ingresos por venta"
+          ratio={percent(stats.deliveredOrdersCount, orders.length) + " de pedidos entregados"}
           value={formatCOP(stats.sales)}
           valueClassName="text-xl text-emerald-600"
           caption={`Sin domicilios · ${stats.totalDelivered} pedidos entregados${stats.cancelled > 0 ? ` · ${stats.cancelled} cancelados` : ""}`}
@@ -187,7 +199,7 @@ export function FinanzasManager({
           help={{
             what: "Valor de los insumos + empaque vendidos en el período, según el costo configurado por producto.",
             formula: "Σ (cantidad vendida × costo del producto)",
-            suggestion: "Si el costo de lo vendido sube de ~35% de las ventas, revisa precios o costos de insumos.",
+            suggestion: "Compara con el período previo y revisa el costo por porción, incluidos los empaques.",
           }}
         />
 
@@ -196,6 +208,8 @@ export function FinanzasManager({
           tileClassName="bg-red-500/10"
           iconClassName="text-red-600"
           label="Gastos operativos"
+          ratio={percent(stats.expenses, stats.sales) + " de ventas"}
+          advice={expenses.some(e => !e.category) ? "Clasifica los gastos pendientes antes de interpretar la nómina." : "Verifica si alguna compra de insumos también se registró como gasto."}
           value={formatCOP(stats.expenses)}
           valueClassName="text-xl text-red-600"
           caption={
@@ -213,12 +227,13 @@ export function FinanzasManager({
           icon={Package}
           tileClassName="bg-amber-500/10"
           iconClassName="text-amber-600"
-          label="Compras materia prima"
+          label="Compras de Producción"
           value={formatCOP(stats.prodCost)}
           valueClassName="text-xl text-amber-600"
-          caption="Ya incluidas en el costo de lo vendido"
+          ratio={percent(stats.prodCost, stats.sales) + " de ventas"}
+          advice={stats.prodCost > stats.cogs ? "Las compras superan el costo vendido. Cuenta existencias y revisa mermas." : "Contrasta las compras con el inventario inicial y final."}
           help={{
-            what: "Valor de las compras registradas en Producción en el período. Es solo referencia: este costo vive dentro del costo de lo vendido y no se resta por separado para no contar dos veces.",
+            what: "Valor de las compras registradas en Producción en el período. Las existencias sin consumir permanecen en inventario. Las compras no se descuentan otra vez.",
           }}
         />
 
@@ -244,12 +259,38 @@ export function FinanzasManager({
             formula: "Ingresos entregados − costo de lo vendido − gastos",
             suggestion: stats.netProfit < 0
               ? "Período en pérdida: revisa si las ventas alcanzan a cubrir costos + gastos fijos de la quincena."
-              : "Si el margen baja de ~30%, revisa precios, costos de insumos o gastos fijos.",
+              : "Compara el margen registrado con tu objetivo en Rentabilidad. Revisa los costos faltantes.",
           }}
         />
       </div>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Estado de resultados operativo</CardTitle>
+          <p className="text-xs text-muted-foreground">Cada porcentaje se calcula sobre ventas netas de productos. Los gastos corresponden a los registros del período.</p>
+        </CardHeader>
+        <CardContent>
+          {[
+            ["Ventas netas", stats.sales],
+            ["− Costo vendido con empaque", stats.cogs],
+            ["Utilidad bruta", stats.sales - stats.cogs],
+            ["− Gastos operativos", stats.expenses],
+            ["Resultado operativo", stats.netProfit],
+          ].map(([name, value], index) => (
+            <div key={name} className={"grid grid-cols-[1fr_auto_4rem] gap-2 border-b py-2 text-xs tabular-nums sm:text-sm " + (index % 2 === 0 ? "font-semibold" : "text-muted-foreground")}>
+              <span>{name}</span><span>{formatCOP(Number(value))}</span>
+              <span className="text-right">{percent(Number(value), stats.sales)}</span>
+            </div>
+          ))}
+          <p className="mt-3 text-xs text-muted-foreground">Si faltan costos o facturas, el resultado es provisional. Consulta el flujo para saber cuánto dinero entró y salió.</p>
+        </CardContent>
+      </Card>
+
       <LiquidityPanel key={JSON.stringify(liquidity)} flow={liquidity} result={stats} />
+
+      <KitchenCosts key={[filters.from, filters.to, kitchenHistory.version].join("-")}
+        history={kitchenHistory} from={filters.from} to={filters.to}
+        sales={stats.sales} labor={payroll.amount} rows={production} possibleDuplicates={possibleDuplicates} categories={payroll.categories} />
 
       {/* Desglose por método de pago */}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -407,22 +448,7 @@ export function FinanzasManager({
         </CardContent>
       </Card>
 
-      {/* Fórmula */}
-      <Card className="border-dashed">
-        <CardContent className="py-4 text-center text-sm text-muted-foreground">
-          <p className="font-medium">Fórmula de utilidad operativa</p>
-          <p className="mt-1">
-            <span className="text-emerald-600">Ventas de productos entregados (sin domis)</span> −{" "}
-            <span className="text-fuchsia-600">Costo de lo vendido</span> −{" "}
-            <span className="text-red-600">Gastos operativos</span> ={" "}
-            <span className="font-bold text-blue-600">Utilidad operativa registrada</span>
-          </p>
-          <p className="mt-1 text-[11px]">
-            Las compras de materia prima y los gastos en empaques ya están dentro
-            del costo de lo vendido (no se restan por separado).
-          </p>
-        </CardContent>
-      </Card>
+
     </>
   );
 }

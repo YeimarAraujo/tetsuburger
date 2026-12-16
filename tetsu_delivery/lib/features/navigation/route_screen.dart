@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'navigation_links.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -98,21 +101,15 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
     }
   }
 
-  Uri? get customerFallback {
-    final address = widget.order.address;
-    if (!widget.order.onTheWay || address == null || address.trim().isEmpty) {
-      return null;
-    }
-    return Uri.https('www.google.com', '/maps/dir/', {
-      'api': '1',
-      'destination': '$address, ${widget.order.neighborhood}',
-    });
-  }
-
   Future<void> _open(Uri uri) async {
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      _notice('No se pudo abrir Google Maps.');
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } on Exception {
+      // Otra aplicación de mapas puede estar disponible.
     }
+    _notice(
+      'No se pudo abrir el mapa. Prueba otra opción o copia la dirección.',
+    );
   }
 
   @override
@@ -141,17 +138,28 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
         future: route,
         builder: (context, snapshot) {
           final details = snapshot.data;
-          final fallback =
-              snapshot.error is DriverFailure &&
-                  (snapshot.error as DriverFailure).unauthorized
+          final error = snapshot.error;
+          final blocked =
+              error is DriverFailure &&
+              (error.unauthorized ||
+                  error.status == 404 ||
+                  error.status == 409);
+          final customer =
+              details?.target == 'CUSTOMER' ||
+              (details?.target == null && widget.order.onTheWay);
+          final navigation = blocked
               ? null
-              : customerFallback;
-          final navigation = details?.navigationUrl ?? fallback;
+              : NavigationLinks.forStop(
+                  customer: customer,
+                  address: widget.order.address,
+                  neighborhood: widget.order.neighborhood,
+                  route: details?.navigationUrl,
+                );
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
               Text(
-                details?.target == 'KITCHEN'
+                !customer
                     ? 'Recoge el pedido en la cocina'
                     : 'Pedido #${widget.order.number}',
                 style: Theme.of(context).textTheme.headlineSmall,
@@ -253,11 +261,59 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
                 },
               ),
               const SizedBox(height: 20),
-              if (navigation != null)
+              if (navigation != null) ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.place_outlined),
+                    title: Text(
+                      customer ? 'Dirección de entrega' : 'Punto de recogida',
+                    ),
+                    subtitle: SelectableText(navigation.label),
+                    trailing: IconButton(
+                      tooltip: 'Copiar dirección',
+                      icon: const Icon(Icons.copy_outlined),
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: navigation.label),
+                        );
+                        _notice('Dirección copiada.');
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (navigation.coordinates == null)
+                  const Text(
+                    'Verifica el punto en el mapa antes de iniciar el viaje. La búsqueda usa la dirección escrita.',
+                  ),
+                const SizedBox(height: 12),
+                if (defaultTargetPlatform == TargetPlatform.iOS)
+                  FilledButton.icon(
+                    onPressed: () => _open(navigation.apple),
+                    icon: const Icon(Icons.map_outlined),
+                    label: const Text('Ir con Apple Maps'),
+                  ),
                 FilledButton.icon(
-                  onPressed: () => _open(navigation),
+                  onPressed: () => _open(navigation.waze),
                   icon: const Icon(Icons.navigation_outlined),
+                  label: const Text('Ir con Waze'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _open(navigation.google),
+                  icon: const Icon(Icons.directions_outlined),
                   label: const Text('Abrir en Google Maps'),
+                ),
+                if (defaultTargetPlatform == TargetPlatform.android)
+                  TextButton.icon(
+                    onPressed: () => _open(navigation.android),
+                    icon: const Icon(Icons.map_outlined),
+                    label: const Text('Usar otra app de mapas'),
+                  ),
+              ] else
+                Text(
+                  blocked
+                      ? 'Actualiza tus pedidos para confirmar la asignación.'
+                      : 'Falta la dirección. Confírmala con el operador.',
                 ),
               const SizedBox(height: 8),
               OutlinedButton(

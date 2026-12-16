@@ -1,5 +1,10 @@
 ﻿"use client";
 
+import { PurchaseCategory } from "./purchase-category";
+import { categoryLabel } from "@/features/finance/purchases";
+
+import { percent } from "@/lib/restaurant-metrics";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleCheck, Loader2, PackagePlus, Plus, Search } from "lucide-react";
@@ -22,6 +27,7 @@ import { UNITS } from "@/lib/units";
 
 interface InventoryItem {
   id: string;
+  purchase_category: string | null;
   name: string;
   unit: string;
   barcode: string | null;
@@ -31,6 +37,7 @@ interface ProdRow {
   id: string;
   record_date: string;
   description: string;
+  purchase_category: string | null;
   quantity: number;
   unit: string;
   unit_cost: number;
@@ -74,7 +81,7 @@ function DayPurchasesTable({ records }: { records: ProdRow[] }) {
                     <span className="text-muted-foreground">—</span>
                   )}
                 </td>
-                <td className="py-2 pr-3 font-medium">{r.description}</td>
+                <td className="py-2 pr-3 font-medium">{r.description}<p className="text-xs text-muted-foreground">{categoryLabel(r.purchase_category)}</p></td>
                 <td className="py-2 pr-3 text-right">{r.quantity} {r.unit}</td>
                 <td className="py-2 pr-3 text-right text-muted-foreground">
                   {Number(r.unit_cost) > 0 ? formatCOP(Number(r.unit_cost)) : "—"}
@@ -145,6 +152,7 @@ export function ProductionManager({
     const payload = {
       record_date: String(fd.get("record_date") ?? bogotaToday()),
       inventory_item_id: selectedItem || null,
+      purchase_category: String(fd.get("purchase_category") ?? "") || null,
       description: String(fd.get("description") ?? ""),
       quantity: String(fd.get("quantity") ?? "1"),
       unit: String(fd.get("unit") ?? "unidad"),
@@ -174,6 +182,7 @@ export function ProductionManager({
 
     const fd = new FormData(e.currentTarget);
     const payload = {
+      purchase_category: String(fd.get("purchase_category") ?? "") || null,
       name: String(fd.get("name") ?? ""),
       unit: String(fd.get("unit") ?? "unidad"),
       barcode: String(fd.get("barcode") ?? ""),
@@ -184,7 +193,7 @@ export function ProductionManager({
     if (result.error) { setError(result.error); return; }
 
     if (result.id) {
-      setItems((prev) => [...prev, { id: result.id!, name: payload.name, unit: payload.unit, barcode: payload.barcode || null }]);
+      setItems((prev) => [...prev, { id: result.id!, name: payload.name, purchase_category: payload.purchase_category, unit: payload.unit, barcode: payload.barcode || null }]);
       setSelectedItem(result.id);
     }
 
@@ -221,6 +230,8 @@ export function ProductionManager({
           tileClassName="bg-primary/10"
           iconClassName="text-primary"
           label="Compras de hoy"
+          ratio={percent(records.filter(r => r.record_date === bogotaToday()).length, records.length) + " de los registros mostrados"}
+          advice="Verifica el costo por unidad útil después de limpieza y merma antes de comparar proveedores."
           value={formatCOP(
             records
               .filter((r) => r.record_date === bogotaToday())
@@ -325,6 +336,8 @@ export function ProductionManager({
               </div>
             </div>
 
+            {selectedItem ? <p className="text-sm">Categoría del insumo · {categoryLabel(items.find(i => i.id === selectedItem)?.purchase_category ?? null)}</p> : <PurchaseCategory />}
+            <p className="text-xs text-muted-foreground">Para una factura mixta registra los conceptos por separado o distribuye el importe desde Finanzas.</p>
             <div className="space-y-2">
               <Label>Descripción de la compra *</Label>
               <Input name="description" required placeholder="Ej: Carne molida premium" />
@@ -430,6 +443,7 @@ export function ProductionManager({
             <DialogTitle>Crear insumo nuevo</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleNewItemSubmit} className="space-y-4">
+            <PurchaseCategory />
             <div className="space-y-2">
               <Label>Nombre del insumo *</Label>
               <Input name="name" required placeholder="Ej: Carne molida" autoFocus />

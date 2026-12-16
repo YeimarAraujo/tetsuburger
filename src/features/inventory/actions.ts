@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { itemCategories } from "@/features/finance/purchases";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -9,6 +10,7 @@ export interface ActionResult {
 }
 
 const inventoryItemSchema = z.object({
+  purchase_category: z.enum(itemCategories).nullable().optional(),
   name: z.string().trim().min(2, "El nombre es obligatorio").max(60),
   unit: z.string().trim().max(30).default("unidad"),
   current_stock: z.coerce.number().min(0).default(0),
@@ -37,6 +39,7 @@ export async function createInventoryItem(input: unknown): Promise<ActionResult>
 
   const supabase = await createClient();
   const { error } = await supabase.from("inventory_items").insert({
+    purchase_category: parsed.data.purchase_category,
     name: parsed.data.name,
     unit: parsed.data.unit,
     current_stock: parsed.data.current_stock,
@@ -50,6 +53,7 @@ export async function createInventoryItem(input: unknown): Promise<ActionResult>
     return { error: "No se pudo crear el item" };
   }
   revalidatePath("/admin/inventario");
+  revalidatePath("/admin/finanzas");
   return {};
 }
 
@@ -63,6 +67,7 @@ export async function updateInventoryItem(id: string, input: unknown): Promise<A
   const { error } = await supabase
     .from("inventory_items")
     .update({
+      purchase_category: parsed.data.purchase_category,
       name: parsed.data.name,
       unit: parsed.data.unit,
       current_stock: parsed.data.current_stock,
@@ -77,6 +82,7 @@ export async function updateInventoryItem(id: string, input: unknown): Promise<A
     return { error: "No se pudo actualizar" };
   }
   revalidatePath("/admin/inventario");
+  revalidatePath("/admin/finanzas");
   return {};
 }
 
@@ -142,5 +148,6 @@ export async function registerMovement(input: unknown): Promise<ActionResult> {
   }
 
   revalidatePath("/admin/inventario");
+  revalidatePath("/admin/finanzas");
   return {};
 }

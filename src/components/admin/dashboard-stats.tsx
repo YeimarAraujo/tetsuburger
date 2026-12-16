@@ -1,5 +1,7 @@
 "use client";
 
+import { percent } from "@/lib/restaurant-metrics";
+
 import Link from "next/link";
 import {
   Banknote,
@@ -54,6 +56,7 @@ export function DashboardStats({
   newPqr: number;
   lowStock: { id: string; name: string; current_stock: number; min_stock: number; unit: string }[];
 }) {
+  const delivered = todayOrders.filter(o => o.status === "ENTREGADO").length;
   const recentOrders = todayOrders.slice(0, 8);
 
   return (
@@ -82,6 +85,8 @@ export function DashboardStats({
         <KpiCard
           icon={ShoppingCart}
           label="Pedidos hoy"
+          ratio={percent(delivered, today.ordersCount) + " entregados de los vigentes"}
+          advice={delivered < today.ordersCount ? "Revisa los pedidos pendientes antes de cerrar el turno." : "Compara el volumen con el mismo día de la semana pasada."}
           value={today.ordersCount}
           help={{
             what: "Pedidos creados hoy. Los cancelados no cuentan.",
@@ -95,7 +100,8 @@ export function DashboardStats({
           label="Ventas hoy (entregados)"
           value={formatCOP(today.totalSales)}
           valueClassName="text-emerald-600"
-          caption="Subtotal de entregados · sin domis"
+          caption={delivered ? "Ticket medio · " + formatCOP(today.totalSales / delivered) : "Sin entregas"}
+          advice="Prueba ofrecer una bebida y compara el aporte por pedido."
           help={{
             what: "Suma del valor neto de los productos (subtotal menos ajustes del valor final) de los pedidos ENTREGADOS hoy. No incluye el cobro de domicilio.",
             formula: "Σ (subtotal − ajuste) · solo estado ENTREGADO",
@@ -107,6 +113,8 @@ export function DashboardStats({
           tileClassName="bg-amber-500/10"
           iconClassName="text-amber-600"
           label="Costo de lo vendido"
+          ratio={percent(today.cogsTotal, today.totalSales) + " de ventas"}
+          advice={today.missingCostCount ? "Completa los costos pendientes antes de interpretar el margen." : "Contrasta los gramajes de cocina con la receta más vendida."}
           value={formatCOP(today.cogsTotal)}
           valueClassName="text-amber-600"
           caption={
@@ -129,6 +137,8 @@ export function DashboardStats({
           tileClassName="bg-red-500/10"
           iconClassName="text-red-600"
           label="Gastos hoy"
+          ratio={percent(today.totalExpenses, today.totalSales) + " de ventas"}
+          advice="Revisa el mes completo cuando hoy se haya pagado nómina o arriendo."
           value={formatCOP(today.totalExpenses)}
           valueClassName="text-red-600"
           help={{
@@ -154,7 +164,7 @@ export function DashboardStats({
             formula: "Ventas entregadas − costo de lo vendido − gastos",
             suggestion: today.profit < 0
               ? "Estás en pérdida hoy: revisa el costo de lo vendido y los gastos para entender dónde se va el margen."
-              : "Monitorea el margen: si baja de ~30%, revisa precios o costos de los insumos.",
+              : "Compara el margen semanal y confirma los gastos pendientes antes de retirar.",
           }}
         />
       </div>

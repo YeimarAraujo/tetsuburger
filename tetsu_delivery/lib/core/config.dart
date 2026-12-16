@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class AppConfig {
   static const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
@@ -7,7 +9,13 @@ class AppConfig {
     defaultValue: 'local',
   );
   static const gpsEnabled = bool.fromEnvironment('DELIVERY_GPS_ENABLED');
-  static const embeddedMaps = bool.fromEnvironment('DELIVERY_EMBEDDED_MAPS');
+  static const pickupAddress = String.fromEnvironment(
+    'DELIVERY_PICKUP_ADDRESS',
+    defaultValue: 'Calle 38 #24-38, barrio Las Manuelitas',
+  );
+  static bool get embeddedMaps =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      const bool.fromEnvironment('DELIVERY_EMBEDDED_MAPS');
 
   static const firebaseAppId = String.fromEnvironment('FIREBASE_APP_ID');
   static const firebaseProjectId = String.fromEnvironment(
@@ -17,7 +25,8 @@ class AppConfig {
     'FIREBASE_ANDROID_API_KEY',
   );
   static const firebaseSenderId = String.fromEnvironment('FIREBASE_SENDER_ID');
-  static const pushConfigured =
+  static bool get pushConfigured =>
+      defaultTargetPlatform == TargetPlatform.android &&
       firebaseAppId != '' &&
       firebaseProjectId != '' &&
       firebaseApiKey != '' &&

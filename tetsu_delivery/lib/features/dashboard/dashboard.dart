@@ -46,7 +46,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(refresh());
+      unawaited(refresh(initial: true));
       unawaited(enablePush(ask: false));
     });
   }
@@ -57,7 +57,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     if (foreground) unawaited(refresh());
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool initial = false}) async {
     if (!mounted || refreshing || busy) return;
     refreshing = true;
     try {
@@ -76,7 +76,10 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         if (mounted) setState(() => pending = current);
       }
       if (mounted) {
-        ref.invalidate(dashboardProvider);
+        if (intent != null ||
+            (!initial && !ref.read(dashboardProvider).isLoading)) {
+          ref.invalidate(dashboardProvider);
+        }
         await ref.read(dashboardProvider.future);
       }
     } on DriverFailure {
@@ -226,7 +229,16 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
           _ => snapshot.when(
             skipError: false,
             data: _turn,
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                  Text('Consultando tu turno…'),
+                ],
+              ),
+            ),
             error: (error, _) => ListView(
               padding: const EdgeInsets.all(20),
               children: [
@@ -234,7 +246,9 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                   const _Banner('Entrega pendiente de sincronización.'),
                 _Banner(
                   error is DriverFailure
-                      ? error.message
+                      ? (error.status == null
+                            ? error.message
+                            : '${error.message} (HTTP ${error.status})')
                       : 'No pudimos cargar el estado del turno.',
                 ),
                 if (lastActive case final Delivery order
@@ -273,53 +287,53 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(18),
         children: [
-          Container(
-            decoration: BoxDecoration(
-              color: const Color(0xff202925),
-              borderRadius: BorderRadius.circular(24),
-            ),
-            padding: const EdgeInsets.all(20),
-            child: DefaultTextStyle(
-              style: const TextStyle(color: Colors.white, fontSize: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Tu turno',
-                    style: TextStyle(
-                      color: Color(0xffffa669),
-                      fontWeight: FontWeight.w700,
+          Material(
+            color: const Color(0xff202925),
+            borderRadius: BorderRadius.circular(24),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: DefaultTextStyle(
+                style: const TextStyle(color: Colors.white, fontSize: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Tu turno',
+                      style: TextStyle(
+                        color: Color(0xffffa669),
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    data.driver.name,
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
+                    const SizedBox(height: 6),
+                    Text(
+                      data.driver.name,
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      data.driver.available
-                          ? 'Disponible para pedidos'
-                          : 'Fuera de turno',
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    value: data.driver.available,
-                    onChanged: busy || !data.driver.dispatchEnabled
-                        ? null
-                        : (available) => action(
-                            () async => api.call(
-                              'PATCH',
-                              'availability',
-                              body: {'available': available},
+                    const SizedBox(height: 10),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        data.driver.available
+                            ? 'Disponible para pedidos'
+                            : 'Fuera de turno',
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      value: data.driver.available,
+                      onChanged: busy || !data.driver.dispatchEnabled
+                          ? null
+                          : (available) => action(
+                              () async => api.call(
+                                'PATCH',
+                                'availability',
+                                body: {'available': available},
+                              ),
                             ),
-                          ),
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

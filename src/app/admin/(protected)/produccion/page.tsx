@@ -14,13 +14,13 @@ export default async function ProductionPage() {
   const [recordsRes, itemsRes] = await Promise.all([
     supabase
       .from("production_records")
-      .select("id, record_date, description, quantity, unit, unit_cost, total_cost, notes, item:inventory_items(name)")
+      .select("id, record_date, description, quantity, unit, unit_cost, total_cost, notes, purchase_category, item:inventory_items(name)")
       .order("record_date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(50),
     supabase
       .from("inventory_items")
-      .select("id, name, unit, barcode")
+      .select("id, name, unit, barcode, purchase_category")
       .eq("is_active", true)
       .order("name"),
   ]);
@@ -34,6 +34,7 @@ export default async function ProductionPage() {
     unit_cost: number;
     total_cost: number;
     notes: string;
+    purchase_category: string | null;
     item?: { name: string } | null;
   }[]).map((r) => ({
     ...r,
@@ -45,6 +46,7 @@ export default async function ProductionPage() {
     name: string;
     unit: string;
     barcode: string | null;
+    purchase_category: string | null;
   }[]).map((i) => ({
     ...i,
     barcode: i.barcode ?? null,
