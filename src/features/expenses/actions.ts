@@ -88,6 +88,7 @@ export async function createExpense(input: unknown): Promise<ActionResult & { id
 
   await syncExpenseMovement(supabase, data.id, parsed.data, metodo);
 
+  revalidatePath("/admin/produccion");
   revalidatePath("/admin/gastos");
   revalidatePath("/admin/caja");
   revalidatePath("/admin");
@@ -112,6 +113,7 @@ export async function updateExpense(id: string, input: unknown): Promise<ActionR
 
   await syncExpenseMovement(supabase, id, parsed.data, metodo);
 
+  revalidatePath("/admin/produccion");
   revalidatePath("/admin/gastos");
   revalidatePath("/admin/caja");
   revalidatePath("/admin");

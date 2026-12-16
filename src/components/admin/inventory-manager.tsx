@@ -6,9 +6,9 @@ import { categoryLabel } from "@/features/finance/purchases";
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Loader2, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Archive, ArchiveRestore, AlertTriangle, ArrowDownCircle, ArrowUpCircle, Loader2, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import { toast } from "sonner";
-import { createInventoryItem, updateInventoryItem, registerMovement } from "@/features/inventory/actions";
+import { changeInventoryVisibility, createInventoryItem, updateInventoryItem, registerMovement } from "@/features/inventory/actions";
 import { formatPaymentCOP } from "@/lib/format";
 import { BarcodeCameraButton } from "@/components/admin/barcode-camera";
 import { Button } from "@/components/ui/button";
@@ -58,7 +58,7 @@ export interface MovementRow {
 }
 
 export function InventoryManager({
-  items,
+  items: allItems,
   movements,
 }: {
   items: ItemRow[];
@@ -74,6 +74,30 @@ export function InventoryManager({
   const [barcodeValue, setBarcodeValue] = useState("");
   const [search, setSearch] = useState("");
   const [onlyLow, setOnlyLow] = useState(false);
+
+  const [archived,setArchived]=useState(false);
+  const [selecting,setSelecting]=useState(false);
+  const [selection,setSelection]=useState<string[]>([]);
+  const [confirming,setConfirming]=useState(false);
+  const [changing,change]=useTransition();
+  const [archiveError,setArchiveError]=useState("");
+  const activeItems=useMemo(()=>allItems.filter(i=>i.is_active),[allItems]);
+  const items=useMemo(()=>archived?allItems.filter(i=>!i.is_active):activeItems,[archived,allItems,activeItems]);
+  const chosen=items.filter(i=>selection.includes(i.id));
+  function toggleSelection(id:string){
+    setSelection(prev=>prev.includes(id)?prev.filter(value=>value!==id):[...prev,id]);
+  }
+  function applyChange(){
+    change(async()=>{
+      setArchiveError("");
+      try{
+        const result=await changeInventoryVisibility(chosen.map(i=>i.id),archived);
+        if(result.error){setArchiveError(result.error);return;}
+        toast.success((archived?"Insumos restaurados · ":"Insumos archivados · ")+chosen.length);
+        setSelection([]);setSelecting(false);setConfirming(false);router.refresh();
+      }catch{setArchiveError("No se pudo confirmar el cambio. Actualiza la lista.");}
+    });
+  }
 
   const lowCount = useMemo(
     () => items.filter((i) => i.current_stock <= i.min_stock).length,
@@ -161,7 +185,7 @@ export function InventoryManager({
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {items.length} insumos registrados · {lowCount} con stock bajo
+          {activeItems.length} insumos activos
         </p>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => { setError(null); setMoveDialog(true); }}>
@@ -175,6 +199,29 @@ export function InventoryManager({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" aria-pressed={archived} onClick={()=>{
+          setArchived(!archived);setSelection([]);setSelecting(false);setOnlyLow(false);setSearch("");
+        }}>{archived?"Volver a activos":"Archivados ("+(allItems.length-activeItems.length)+")"}</Button>
+        <Button variant="outline" size="sm" aria-pressed={selecting} onClick={()=>{setSelecting(!selecting);setSelection([])}}>
+          {selecting?"Cancelar selección":"Seleccionar varios"}
+        </Button>
+        {selecting&&<Button size="sm" disabled={!chosen.length} onClick={()=>{setArchiveError("");setConfirming(true)}}>
+          {archived?"Restaurar":"Archivar"} ({chosen.length})
+        </Button>}
+      </div>
+      <Dialog open={confirming} onOpenChange={v=>{if(!changing)setConfirming(v)}}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>{archived?"Restaurar insumos":"Archivar insumos"}</DialogTitle></DialogHeader>
+          <ul className="max-h-48 overflow-auto rounded-xl bg-muted p-3 text-sm">{chosen.map(i=><li className="py-1" key={i.id}>{i.name} · {i.current_stock} {i.unit}</li>)}</ul>
+          <p className="text-sm">{archived?"Volverán a aparecer en existencias, compras y conteos.":"Dejarán de aparecer en existencias, compras y conteos. Puedes restaurarlos desde Archivados."} Se conservan los pedidos y movimientos históricos.</p>
+          {archiveError&&<p role="alert" className="text-sm text-destructive">{archiveError} No se cambió el lote.</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" disabled={changing} onClick={()=>setConfirming(false)}>Cancelar</Button>
+            <Button disabled={!chosen.length||changing} onClick={applyChange}>{changing?"Procesando…":archived?"Restaurar":"Archivar"} ({chosen.length})</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {/* Búsqueda y filtro */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 basis-56">
@@ -194,6 +241,7 @@ export function InventoryManager({
         </div>
         <Button
           type="button"
+          disabled={archived}
           variant={onlyLow ? "secondary" : "outline"}
           aria-pressed={onlyLow}
           onClick={() => setOnlyLow((v) => !v)}
@@ -226,12 +274,15 @@ export function InventoryManager({
       {/* Items */}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {visibleItems.map((item) => {
-          const low = item.current_stock <= item.min_stock;
+          const low = !archived&&item.current_stock <= item.min_stock;
           return (
             <div
               key={item.id}
               className={`rounded-lg border bg-card p-3 ${low ? "border-amber-500/60" : ""}`}
             >
+              {selecting&&<label className="mb-2 flex cursor-pointer items-center gap-2 rounded-lg bg-muted p-2 text-xs">
+                <input type="checkbox" className="size-4 accent-orange-600" checked={selection.includes(item.id)} aria-label={"Seleccionar "+item.name} onChange={()=>toggleSelection(item.id)}/>Seleccionar
+              </label>}
               <div className="mb-2 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                 <Badge variant="secondary">{dailyItem(item)?"Diario":"Semanal"}</Badge>
                 {item.lastCount?"Conteo · "+item.lastCount:"Sin conteo físico"}
@@ -253,14 +304,14 @@ export function InventoryManager({
                       Bajo
                     </Badge>
                   ) : null}
-                  <Button
+                  {!archived&&<Button
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => openEditItem(item)}
                     aria-label={`Editar ${item.name}`}
                   >
                     <Pencil className="size-3.5" />
-                  </Button>
+                  </Button>}
                 </div>
               </div>
               <dl className="mt-2 grid grid-cols-3 gap-2 border-t pt-2 text-[11px]">
@@ -281,13 +332,14 @@ export function InventoryManager({
               </dl>
               {!!item.fixedRecipes&&<p className="mt-2 text-xs text-orange-800 dark:text-orange-300">Recetas con costo fijo · {item.fixedRecipes}. Revisa la ficha del producto.</p>}
               {item.is_active&&<PackEditor item={item}/>}
+              {!selecting&&<Button size="sm" variant="ghost" className="mt-1 w-full" onClick={()=>{setSelection([item.id]);setArchiveError("");setConfirming(true)}}>{archived?<ArchiveRestore/>:<Archive/>}{archived?"Restaurar":"Archivar"}</Button>}
             </div>
           );
         })}
 
         {items.length === 0 ? (
           <div className="col-span-full rounded-xl border border-dashed p-10 text-center text-muted-foreground">
-            No hay insumos registrados. Crea el primero para empezar a controlar el stock.
+            {archived?"No hay insumos archivados.":"No hay insumos activos."}
           </div>
         ) : visibleItems.length === 0 ? (
           <div className="col-span-full rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -431,7 +483,7 @@ export function InventoryManager({
                   <SelectValue placeholder="Selecciona…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {items.map((i) => (
+                  {activeItems.map((i) => (
                     <SelectItem key={i.id} value={i.id}>{i.name} ({i.current_stock} {i.unit})</SelectItem>
                   ))}
                 </SelectContent>

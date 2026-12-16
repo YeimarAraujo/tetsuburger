@@ -37,6 +37,7 @@ interface InventoryItem {
 }
 
 interface ProdRow {
+  freight:number;
   purchase_snapshot?:Receipt|null;
   id: string;
   record_date: string;
@@ -100,7 +101,8 @@ function DayPurchasesTable({ records }: { records: ProdRow[] }) {
                   {Number(r.unit_cost) > 0 ? formatCOP(Number(r.unit_cost)) : "—"}
                 </td>
                 <td className="py-2 pr-3 text-right font-semibold">
-                  {formatCOP(Number(r.total_cost))}
+                  {formatCOP(Number(r.total_cost)+r.freight)}
+                  {r.freight>0&&<p className="whitespace-nowrap text-xs font-normal text-muted-foreground">Incluye domicilio · {formatCOP(r.freight)}</p>}
                 </td>
                 <td className="hidden max-w-[180px] truncate py-2 text-muted-foreground md:table-cell">
                   {r.notes || "—"}
@@ -152,6 +154,8 @@ export function ProductionManager({
   const [scanMsg, setScanMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState("");
 
+  const [freight,setFreight]=useState<string|null>(null);
+  const shipping=Number(freight)||0;
   const totalCost = (Number(quantity) || 0) * (Number(unitCost) || 0);
 
   async function doScan(codeOverride?: string) {
@@ -187,6 +191,7 @@ export function ProductionManager({
       pack_id:savedPack?.id,revision:savedPack?item?.profile?.revision:undefined,
       unit_cost: String(fd.get("unit_cost") ?? "0"),
       notes: String(fd.get("notes") ?? ""),
+      freight:shipping,
       from_caja: String(fd.get("from_caja") === "on"),
       metodo: String(fd.get("metodo") ?? "EFECTIVO"),
       bolsillo: String(fd.get("bolsillo") ?? "COMPRAS"),
@@ -198,6 +203,7 @@ export function ProductionManager({
 
     toast.success(selectedItem ? "Compra registrada e inventario actualizado" : "Compra registrada");
     setDialogOpen(false);
+    setFreight(null);
     chooseItem("");
     setQuantity("1");
     setUnitCost("");
@@ -264,24 +270,25 @@ export function ProductionManager({
           value={formatCOP(
             records
               .filter((r) => r.record_date === bogotaToday())
-              .reduce((s, r) => s + Number(r.total_cost), 0)
+              .reduce((s, r) => s + Number(r.total_cost)+r.freight, 0)
           )}
           caption={`${records.filter((r) => r.record_date === bogotaToday()).length} registros`}
           help={{
-            what: "Total invertido hoy en materia prima registrado en Producción. El stock se actualiza automáticamente.",
-            formula: "Σ total_cost de las compras del día",
+            what: "Valor de los insumos y domicilios de las compras mostradas. El envío se registra como gasto.",
+            formula: "Insumos + domicilios de compra del día",
           }}
         />
       ) : null}
 
       {/* Lista por día */}
       {Object.entries(grouped).sort((a, b) => b[0].localeCompare(a[0])).map(([date, dayRecords]) => {
-        const dayTotal = dayRecords.reduce((s, r) => s + Number(r.total_cost), 0);
+        const dayTotal = dayRecords.reduce((s, r) => s + Number(r.total_cost)+r.freight, 0);
         return (
           <div key={date} className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="font-bold">{formatDate(`${date}T12:00:00Z`)}</h3>
-              <Badge variant="secondary">{formatCOP(dayTotal)}</Badge>
+              <div className="text-right"><Badge variant="secondary">{formatCOP(dayTotal)}</Badge>
+              {dayRecords.some(r=>r.freight>0)&&<p className="text-xs text-muted-foreground">Domicilios · {formatCOP(dayRecords.reduce((n,r)=>n+r.freight,0))}</p>}</div>
             </div>
             <DayPurchasesTable records={dayRecords} />
           </div>
@@ -407,10 +414,16 @@ export function ProductionManager({
             </div>}
             {item&&preview!=null&&<p className="text-sm">Costo previsto de inventario · $ {preview.toLocaleString("es-CO")} por {stockUnit}
             {!!item.cost&&Number(unitCost)/factor>item.cost&&<span className="ml-2 rounded-full bg-orange-100 px-2 py-1 text-xs text-orange-900">Por encima del costo actual</span>}</p>}
-            {totalCost > 0 && (
+            {freight===null?<Button type="button" variant="outline" onClick={()=>setFreight("")}><Plus className="size-4"/>Agregar domicilio</Button>:
+            <div className="space-y-2 rounded-xl border p-3">
+            <div className="flex items-center justify-between"><Label htmlFor="purchase-freight">Domicilio de compra (COP)</Label><Button size="sm" variant="ghost" type="button" onClick={()=>setFreight(null)}>Quitar</Button></div>
+            <Input id="purchase-freight" required inputMode="decimal" type="number" min="0.01" max="9999999999" step="0.01" placeholder="Ej. 5000" value={freight} onChange={e=>setFreight(e.target.value)}/>
+            <p className="text-xs text-muted-foreground">Se registra automáticamente en Gastos. Si el envío cubre varios insumos, agrégalo solo una vez.</p>
+            </div>}
+            {(totalCost > 0||shipping>0) && (
               <div className="rounded-lg bg-muted p-3 text-center">
-                <p className="text-xs text-muted-foreground">Costo total</p>
-                <p className="text-xl font-bold text-primary">{formatCOP(totalCost)}</p>
+                <p className="text-xs text-muted-foreground">{shipping?formatCOP(totalCost)+" en insumos + "+formatCOP(shipping)+" de domicilio":"Costo total"}</p>
+                <p className="text-xl font-bold text-primary">{formatCOP(totalCost+shipping)}</p>
               </div>
             )}
 
@@ -420,8 +433,7 @@ export function ProductionManager({
                 ¿Esta compra salió de la caja?
               </label>
               <p className="text-xs text-muted-foreground">
-                Marca si salió de la caja: se descuenta del saldo del módulo
-                Caja y Pagos.
+                Al marcar, se descuentan la compra y su domicilio de la misma base y medio de pago.
               </p>
             </div>
 

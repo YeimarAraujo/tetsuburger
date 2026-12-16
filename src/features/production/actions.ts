@@ -11,6 +11,7 @@ export interface ActionResult {
 }
 
 const purchaseSchema = z.object({
+  freight: z.coerce.number().min(0).max(9999999999).multipleOf(0.01).default(0),
   pack_id: z.uuid().optional(),
   revision: z.uuid().optional(),
   stock_unit: z.string().max(30).optional(),
@@ -94,6 +95,7 @@ export async function createProductionRecord(
       error:
         "No se guardó la compra. Revisa unidad, cantidad, costo y saldo de caja.",
     };
+  revalidatePath("/admin/gastos");
   revalidatePath("/admin/produccion");
   revalidatePath("/admin/productos");
   revalidatePath("/admin/rentabilidad");

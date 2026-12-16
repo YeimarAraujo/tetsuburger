@@ -17,7 +17,7 @@ export default async function ProductionPage() {
     supabase
       .from("production_records")
       .select(
-        "id, record_date, description, quantity, unit, unit_cost, total_cost, notes, purchase_snapshot, purchase_category, item:inventory_items(name)",
+        "id, record_date, description, quantity, unit, unit_cost, total_cost, notes, purchase_snapshot, purchase_category, freight:expenses!freight_expense_id(amount), item:inventory_items(name)",
       )
       .order("record_date", { ascending: false })
       .order("created_at", { ascending: false })
@@ -41,6 +41,7 @@ export default async function ProductionPage() {
       unit: string;
       unit_cost: number;
       total_cost: number;
+      freight: { amount: number } | null;
       notes: string;
       purchase_snapshot: Receipt | null;
       purchase_category: string | null;
@@ -48,6 +49,7 @@ export default async function ProductionPage() {
     }[]
   ).map((r) => ({
     ...r,
+    freight: Number(r.freight?.amount ?? 0),
     item: r.item && !Array.isArray(r.item) ? r.item : null,
   }));
 
