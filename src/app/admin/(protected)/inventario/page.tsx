@@ -1,5 +1,12 @@
+import { InventoryReport } from "@/components/admin/inventory-report";
+import { StaffMeals } from "@/components/admin/staff-meals";
+import { InventoryTools } from "@/components/admin/inventory-tools";
+import { bogotaToday } from "@/lib/bogota";
 import { createClient } from "@/lib/supabase/server";
-import { InventoryManager, type ItemRow } from "@/components/admin/inventory-manager";
+import {
+  InventoryManager,
+  type ItemRow,
+} from "@/components/admin/inventory-manager";
 import { PageHeader } from "@/components/admin/page-header";
 
 export const dynamic = "force-dynamic";
@@ -8,35 +15,114 @@ export const metadata = {
   title: "Inventario · TETSU BURGER Admin",
 };
 
-export default async function InventoryPage() {
+export default async function InventoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
   const supabase = await createClient();
 
-  const [itemsRes, movementsRes] = await Promise.all([
-    supabase
-      .from("inventory_items")
-      .select("*")
-      .order("name"),
+  const today = bogotaToday();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const [
+    itemsRes,
+    movementsRes,
+    takes,
+    losses,
+    latestFull,
+    products,
+    addons,
+    meals,
+  ] = await Promise.all([
+    supabase.from("inventory_items").select("*").order("name"),
     supabase
       .from("inventory_movements")
-      .select("id, inventory_item_id, movement_type, quantity, reference, created_at, item:inventory_items(name)")
+      .select(
+        "id, inventory_item_id, movement_type, quantity, reference, created_at, item:inventory_items(name)",
+      )
       .order("created_at", { ascending: false })
-      .limit(20),
+      .limit(50),
+    supabase
+      .from("settings")
+      .select("key,value")
+      .like("key", "stocktake:%")
+      .eq("is_public", false)
+      .order("updated_at", { ascending: false })
+      .limit(12),
+    supabase
+      .from("inventory_movements")
+      .select(
+        "id,quantity,loss_reason,loss_value,created_at,item:inventory_items(name,unit)",
+      )
+      .not("loss_reason", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(30),
+    supabase
+      .from("settings")
+      .select("key,value")
+      .eq("is_public", false)
+      .or("key.like.stocktake:*:closing,key.like.stocktake:*:opening")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("products")
+      .select("id,name")
+      .eq("is_active", true)
+      .order("name"),
+    supabase
+      .from("addons")
+      .select("id,name")
+      .eq("is_active", true)
+      .order("name"),
+    supabase
+      .from("staff_meals")
+      .select("id,employee,service_day,shift,product,portions,cost")
+      .order("created_at", { ascending: false })
+      .limit(12),
   ]);
 
+  if (
+    itemsRes.error ||
+    movementsRes.error ||
+    takes.error ||
+    losses.error ||
+    latestFull.error ||
+    !user
+  )
+    throw new Error("No se pudo cargar inventario.");
+  const recent = takes.data ?? [];
+  const snapshots =
+    latestFull.data && !recent.some((row) => row.key === latestFull.data?.key)
+      ? [...recent, latestFull.data]
+      : recent;
   const items = ((itemsRes.data ?? []) as unknown as ItemRow[]).map((i) => ({
     ...i,
     barcode: i.barcode ?? null,
+    lastCount: snapshots
+      .find((s) =>
+        s.value?.lines?.some(
+          (l: { id: string; physical?: boolean }) =>
+            l.id === i.id && l.physical !== false,
+        ),
+      )
+      ?.key.split(":")[1],
   }));
 
-  const movements = ((movementsRes.data ?? []) as unknown as {
-    id: string;
-    inventory_item_id: string;
-    movement_type: string;
-    quantity: number;
-    reference: string;
-    created_at: string;
-    item?: { name: string } | null;
-  }[]).map((m) => ({
+  const movements = (
+    (movementsRes.data ?? []) as unknown as {
+      id: string;
+      inventory_item_id: string;
+      movement_type: string;
+      quantity: number;
+      reference: string;
+      created_at: string;
+      item?: { name: string } | null;
+    }[]
+  ).map((m) => ({
     ...m,
     item: m.item && !Array.isArray(m.item) ? m.item : null,
   }));
@@ -48,10 +134,38 @@ export default async function InventoryPage() {
         description="Control de insumos y stock del negocio"
       />
 
-      <InventoryManager
-        items={items}
-        movements={movements}
-      />
+      <InventoryTools
+        initial={
+          params.vista === "costos"
+            ? "Food cost"
+            : params.vista === "conteo"
+              ? "Conteo físico"
+              : "Existencias"
+        }
+        report={<InventoryReport today={today} params={params} />}
+        meals={
+          products.error || addons.error || meals.error ? (
+            <p role="alert">No se pudieron cargar las comidas.</p>
+          ) : (
+            <StaffMeals
+              day={today}
+              products={products.data ?? []}
+              addons={addons.data ?? []}
+              history={meals.data ?? []}
+            />
+          )
+        }
+        items={items.filter((i) => i.is_active)}
+        day={today}
+        userId={user.id}
+        takes={snapshots}
+        losses={(losses.data ?? []).map((row) => ({
+          ...row,
+          item: Array.isArray(row.item) ? row.item[0] : row.item,
+        }))}
+      >
+        <InventoryManager items={items} movements={movements} />
+      </InventoryTools>
     </div>
   );
 }

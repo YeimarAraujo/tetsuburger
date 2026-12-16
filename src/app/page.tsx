@@ -8,6 +8,7 @@ import {
   StoreStatusMessage,
   StoreStatusProvider,
 } from "@/components/public/store-status";
+import { WhatsappFab } from "@/components/public/whatsapp-fab";
 import { FloatingCartButton } from "@/components/public/floating-cart-button";
 import { PromoBanner } from "@/components/public/promo-banner";
 import { parsePublicPromotions } from "@/lib/promotions";
@@ -146,9 +147,10 @@ export default async function HomePage() {
         allowOutsideHours={allowOutsideHours}
         renderedAtMinute={currentMinute()}
       >
-        <Header />
+        <Header showWhatsApp={false} />
         <ClosedOverlay />
         <FloatingCartButton promos={promos} />
+        <WhatsappFab floating />
 
         {/* Hero */}
         <section className="relative isolate overflow-hidden border-b bg-primary">
@@ -214,7 +216,7 @@ export default async function HomePage() {
         <div id="menu" className="scroll-mt-28" />
         <MenuSections sections={sections} />
 
-        <SiteFooter />
+        <SiteFooter floatingActions />
       </StoreStatusProvider>
     </div>
   );

@@ -33,5 +33,6 @@ export async function saveKitchenPeriod(input: unknown, version: string | null) 
   }
   if (error || !data) return { error: "No se pudo guardar en Supabase. Intenta de nuevo." };
   revalidatePath("/admin/finanzas");
+  revalidatePath("/admin/inventario");
   return { version: data.updated_at as string };
 }

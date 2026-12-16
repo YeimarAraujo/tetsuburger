@@ -197,6 +197,8 @@ export function CajaManager({
   const [manBolsillo, setManBolsillo] = useState<CajaBolsillo>("GANANCIA");
 
   const [transferOpen, setTransferOpen] = useState(false);
+  const [sameBase, setSameBase] = useState(false);
+  const [transferDate, setTransferDate] = useState(bogotaToday);
   const [trDesde, setTrDesde] = useState<CajaBolsillo>("GANANCIA");
   const [trMetodo, setTrMetodo] = useState<CajaMetodo>("EFECTIVO");
 
@@ -212,7 +214,8 @@ export function CajaManager({
     }),
     [rows]
   );
-  const disponible = trMetodo === "EFECTIVO" ? saldos[trDesde].efectivo : saldos[trDesde].transferencia;
+  const origin = sameBase ? saldoBolsillo(rows, trDesde, transferDate) : saldos[trDesde];
+  const disponible = trMetodo === "EFECTIVO" ? origin.efectivo : origin.transferencia;
   const saldoTotal = saldos.COMPRAS.total + saldos.GANANCIA.total;
 
   const filtered = useMemo(
@@ -339,6 +342,9 @@ export function CajaManager({
   }
 
   function openTransfer(desde: CajaBolsillo) {
+    setSameBase(false);
+    setTransferDate(bogotaToday());
+    setTrMetodo("EFECTIVO");
     setTrDesde(desde);
     setError(null);
     setTransferOpen(true);
@@ -352,6 +358,7 @@ export function CajaManager({
     const fd = new FormData(e.currentTarget);
     const result = await createCajaTransfer({
       movement_date: String(fd.get("movement_date") ?? bogotaToday()),
+      modo: sameBase ? "MEDIO" : "BASE",
       desde: trDesde,
       metodo: trMetodo,
       amount: String(fd.get("amount") ?? ""),
@@ -364,7 +371,7 @@ export function CajaManager({
       return;
     }
 
-    toast.success("Traslado registrado");
+    toast.success(sameBase ? "Cambio de medio registrado" : "Traslado registrado");
     setTransferOpen(false);
     startTransition(() => router.refresh());
   }
@@ -893,16 +900,28 @@ export function CajaManager({
         </DialogContent>
       </Dialog>
 
-      {/* Diálogo: traslado entre bases */}
+      {/* Diálogo de traslados */}
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Trasladar plata entre bases</DialogTitle>
+            <DialogTitle>Registrar traslado</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleTransfer} className="space-y-4">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+              {[false, true].map(mode => (
+                <Button key={String(mode)} type="button" disabled={saving}
+                  variant={sameBase === mode ? "default" : "ghost"}
+                  aria-pressed={sameBase === mode}
+                  className="h-auto min-h-10 whitespace-normal"
+                  onClick={() => {setSameBase(mode); setError(null);}}>
+                  {mode ? "Cambiar medio" : "Entre bases"}
+                </Button>
+              ))}
+            </div>
+            {sameBase && <p className="text-sm text-muted-foreground">Registra un cambio entre efectivo y transferencia en la misma base. El total se conserva. No se envía dinero al banco.</p>}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Sale de</Label>
+                <Label>{sameBase ? "Base" : "Sale de"}</Label>
                 <Select value={trDesde} onValueChange={(v) => setTrDesde(v as CajaBolsillo)}>
                   <SelectTrigger>
                     <SelectValue />
@@ -914,16 +933,16 @@ export function CajaManager({
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Entra a</Label>
+                <Label>{sameBase ? "Medio de destino" : "Entra a"}</Label>
                 <div className="flex h-9 items-center rounded-md border bg-muted px-3 text-sm">
-                  {BOLSILLO_LABEL[trDesde === "COMPRAS" ? "GANANCIA" : "COMPRAS"]}
+                  {sameBase ? (trMetodo === "EFECTIVO" ? "Transferencia" : "Efectivo") : BOLSILLO_LABEL[trDesde === "COMPRAS" ? "GANANCIA" : "COMPRAS"]}
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Medio</Label>
+                <Label>{sameBase ? "Medio de origen" : "Medio"}</Label>
                 <Select value={trMetodo} onValueChange={(v) => setTrMetodo(v as CajaMetodo)}>
                   <SelectTrigger>
                     <SelectValue />
@@ -936,14 +955,15 @@ export function CajaManager({
               </div>
               <div className="space-y-2">
                 <Label>Fecha</Label>
-                <Input name="movement_date" type="date" defaultValue={bogotaToday()} />
+                <Input name="movement_date" type="date" required value={transferDate} max={sameBase ? bogotaToday() : undefined} onChange={e=>setTransferDate(e.target.value)} />
               </div>
             </div>
 
-            <div className="grid grid-cols-[2fr_3fr] gap-4">
+            <div className="space-y-3">
               <div className="space-y-2">
                 <Label>Valor (COP) *</Label>
-                <Input name="amount" type="number" min={0.01} step="0.01" inputMode="decimal" placeholder="50000" required />
+                <Input name="amount" type="number" min={0.01} max={sameBase ? Math.max(0,disponible) : undefined} step="0.01" inputMode="decimal" placeholder="50000" required />
+                <p className="text-xs text-muted-foreground">Disponible en origen · {formatPaymentCOP(disponible)}</p>
                 <Button type="button" variant="outline" size="sm" disabled={saving || disponible <= 0}
                   onClick={(event) => {
                     const input = event.currentTarget.form?.elements.namedItem("amount");
@@ -955,7 +975,7 @@ export function CajaManager({
 
               <div className="space-y-2">
                 <Label>Nota (opcional)</Label>
-                <Input name="description" maxLength={200} placeholder="Ej: Completar compra de carne" />
+                <Input name="description" maxLength={200} placeholder={sameBase ? "Ej. Consignación al banco" : "Ej. Completar compra de carne"} />
               </div>
             </div>
 

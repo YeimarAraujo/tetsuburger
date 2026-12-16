@@ -1,5 +1,8 @@
 "use client";
 
+import { BusinessStatusBadge } from "../business-status-badge";
+import { ContextHelp } from "@/components/admin/context-help";
+
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -20,7 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
-import { menuInsights, monthlyBreakEven, percent } from "@/lib/restaurant-metrics";
+import { menuInsights, percent } from "@/lib/restaurant-metrics";
 import { formatCOP } from "@/lib/format";
 import {
   breakEvenPrice,
@@ -189,9 +192,6 @@ export function RentabilidadManager({
     0
   );
   const grossReal = real ? real.sales30 - real.cost30 : 0;
-  const commissionsReal = real ? real.sales30 * input.comisionPct + real.orders30 * input.comisionFija : 0;
-  const equilibrium = real ? monthlyBreakEven(real.sales30, real.cost30 + commissionsReal, fijosTotales, real.orders30) : null;
-  const simulated = grossReal - commissionsReal - fijosTotales;
   const netReal = grossReal - (real?.expenses30 ?? 0);
 
   async function applyPrice(p: RentabilidadRow, precio: number) {
@@ -238,11 +238,9 @@ export function RentabilidadManager({
           <CardTitle className="flex items-center gap-2">
             <Settings2 className="size-4" />
             Datos del negocio
+            <ContextHelp label="Reparto de costos fijos" explanation="Dividimos los gastos fijos configurados entre las ventas de referencia y aplicamos esa proporción al precio de cada producto.">Es la parte del precio que ayuda a pagar los gastos fijos del negocio.</ContextHelp>
           </CardTitle>
-          <CardDescription>
-            Se guardan para todo el equipo. Los costos fijos se reparten como un porcentaje de tus ventas:
-            cada producto aporta según su precio.
-          </CardDescription>
+          <CardDescription>Los cambios se guardan para todo el equipo.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -263,7 +261,7 @@ export function RentabilidadManager({
                   <>
                     Estimado manual.{" "}
                     {realSales > 0 ? (
-                      <button type="button" className="font-medium text-price hover:underline" onClick={() => update("ventasMes", 0)}>
+                      <button type="button" className="inline-flex items-center rounded-lg bg-primary/10 px-2.5 py-1.5 font-semibold text-foreground hover:bg-primary/20" onClick={() => update("ventasMes", 0)}>
                         Usar ventas reales ({formatCOP(realSales)})
                       </button>
                     ) : null}
@@ -328,7 +326,7 @@ export function RentabilidadManager({
                       Tus gastos reales: {formatCOP(suggested)}/mes
                       {f.hint ? ` (${f.hint})` : ""}.{" "}
                       {Math.round(value) !== suggested ? (
-                        <button type="button" className="font-medium text-price hover:underline" onClick={() => update(f.key, suggested)}>
+                        <button type="button" className="inline-flex items-center rounded-lg bg-primary/10 px-2.5 py-1.5 font-semibold text-foreground hover:bg-primary/20" onClick={() => update(f.key, suggested)}>
                           Usar
                         </button>
                       ) : null}
@@ -358,7 +356,7 @@ export function RentabilidadManager({
               caption={ventasMes > 0 ? `sobre ${formatCOP(ventasMes)} de ventas/mes` : "Falta el dato de ventas"}
               help={{
                 what: "Qué parte de cada peso vendido se necesita para cubrir los costos fijos.",
-                formula: "costos fijos ÷ ventas del mes",
+                formula: ventasMes > 0 ? formatCOP(fijosTotales) + " en costos fijos ÷ " + formatCOP(ventasMes) + (config.ventasMes > 0 ? " de ventas ingresadas." : " de ventas de los últimos 30 días.") : "Faltan ventas de referencia para calcular la proporción.",
                 suggestion: "Valida los fijos con las facturas del mes y revisa cuánto aporta cada pedido para cubrirlos.",
               }}
             />
@@ -368,15 +366,21 @@ export function RentabilidadManager({
                 tileClassName={netReal >= 0 ? "bg-emerald-500/10" : "bg-red-500/10"}
                 iconClassName={netReal >= 0 ? "text-emerald-600" : "text-red-600"}
                 label="Utilidad operativa registrada (30 días)"
+                status={<BusinessStatusBadge status={{
+                  tone: netReal < 0 ? "loss" : netReal === 0 || real.sales30 <= 0 ? "neutral" : netReal < real.sales30 * input.utilidadObjetivo ? "attention" : "positive",
+                  label: netReal < 0 ? "En pérdida" : real.sales30 <= 0 ? "Sin ventas netas" : netReal === 0 ? "Sin ganancia" : netReal < real.sales30 * input.utilidadObjetivo ? "Bajo la meta" : "Meta alcanzada",
+                  title: "Resultado registrado de los últimos 30 días",
+                  detail: "Margen " + percent(netReal, real.sales30) + " · Objetivo " + config.utilidadPct + "%.",
+                  action: "Comprueba los costos y gastos registrados antes de ajustar los precios.",
+                }} />}
                 ratio={percent(netReal, real.sales30) + " de las ventas"}
                 advice={netReal < 0 ? "Revisa primero los productos con aporte negativo y los gastos extraordinarios." : "Verifica las facturas pendientes y compara con el flujo de caja."}
                 value={formatCOP(netReal)}
                 valueClassName={netReal >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}
                 caption={`Ganancia bruta ${formatCOP(grossReal)} − gastos ${formatCOP(real.expenses30)}`}
                 help={{
-                  what: "Ventas de productos entregados menos costo de venta y gastos registrados. Incluye las comisiones solo si se registraron como gastos.",
-                  formula: "ventas − costo de lo vendido − gastos operativos",
-                  suggestion: "Simulación con los fijos y comisiones del formulario: " + formatCOP(simulated),
+                  what: "Es la ganancia o pérdida registrada de los últimos 30 días. Solo incluye las comisiones registradas como gasto.",
+                  formula: formatCOP(real.sales30) + " en ventas − " + formatCOP(real.cost30) + " de costo vendido − " + formatCOP(real.expenses30) + " de gastos.",
                 }}
               />
             ) : null}
@@ -396,43 +400,11 @@ export function RentabilidadManager({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Punto de equilibrio mensual · Simulación</CardTitle>
-          <CardDescription>Usa la mezcla y el ticket de los últimos 30 días. Considera variables el costo vendido y las comisiones configuradas por pedido. Trata la nómina configurada como fija.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {real && equilibrium ? <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {[
-                ["Ventas necesarias", formatCOP(Math.ceil(equilibrium.target))],
-                ["Pedidos necesarios", equilibrium.orders.toLocaleString("es-CO")],
-                ["Margen de seguridad", percent(equilibrium.safety, real.sales30)],
-              ].map(([name, value]) => (
-                <div key={name} className="rounded-lg bg-muted/60 p-3">
-                  <p className="text-xs text-muted-foreground">{name}</p>
-                  <strong className="text-lg">{value}</strong>
-                </div>
-              ))}
-            </div>
-            <p>De cada venta queda {percent(equilibrium.contribution, real.sales30)} para cubrir fijos y generar utilidad.
-              {" "}{equilibrium.safety < 0
-                ? "Faltan " + formatCOP(Math.ceil(-equilibrium.safety)) + " en ventas. Revisa el aporte de los productos más vendidos."
-                : "Las ventas superan o igualan el equilibrio por " + formatCOP(equilibrium.safety) + ". Comprueba que incluiste todos los fijos."}</p>
-            <p className="text-xs text-muted-foreground">Equilibrio = fijos mensuales ÷ proporción de contribución. Resultado simulado con estos supuestos · {formatCOP(simulated)}. Los gastos registrados se muestran aparte.</p>
-          </> : <p>{!real || !real.orders30 || real.sales30 <= 0 ? "Se necesitan ventas entregadas para estimar el equilibrio." :
-            fijosTotales <= 0 ? "Completa los costos fijos mensuales para calcular la meta." :
-            "El costo variable alcanza o supera las ventas. Revisa recetas, precios y comisiones antes de buscar más pedidos."}</p>}
-        </CardContent>
-      </Card>
 
       {/* Productos */}
       <Card>
         <CardHeader>
-          <CardTitle>Productos</CardTitle>
-          <CardDescription>
-            Ordenados por lo que más se vendió en los últimos 30 días. La clasificación compara productos vendidos con precio y costo dentro de cada categoría. Usa precio y receta actuales, sin adicionales ni descuentos. Popularidad mínima del 70 % de la participación media y aporte por unidad comparado con la media ponderada.
-          </CardDescription>
+          <CardTitle className="flex items-center gap-2">Productos · 30 días <ContextHelp label="Clasificación de productos" explanation="Comparamos la participación de cada producto con el 70 % de la participación media y su aporte con el promedio ponderado de la categoría. Usamos el precio y la receta actuales, sin descuentos ni adicionales.">La clasificación combina popularidad y aporte por unidad dentro de cada categoría en los últimos 30 días.</ContextHelp></CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {rows.length === 0 ? (
@@ -457,18 +429,19 @@ export function RentabilidadManager({
                   return (
                     <tr key={p.id} className="border-b last:border-0">
                       <td className="py-2 pr-2">
-                        <p className="font-medium">{p.name}</p>
-                        {p.hasRecipe && p.cost > p.packaging_cost && p.price > 0 &&
-                          <p className="mt-1 text-xs">Ingredientes · {percent(p.cost - p.packaging_cost, p.price)} del precio</p>}
-                        {insight ? (
-                          <div className="mt-1 max-w-xs space-y-1 text-xs">
-                            <p className="font-medium">{insight.label} · {insight.share} de las unidades de su categoría</p>
-                            <p className="text-muted-foreground">Aporte {formatCOP(p.margin)} · Promedio {formatCOP(insight.average)}</p>
-                            <p>{insight.action}</p>
-                          </div>
-                        ) : <p className="text-xs text-muted-foreground">{!p.hasRecipe ? "Completa la ficha de receta." : "Faltan ventas o productos comparables."}</p>}
+                        <div className="flex items-center gap-1">
+                          <span className="font-medium">{p.name}</span>
+                          <ContextHelp
+                            label={"Análisis de " + p.name}
+                            explanationTitle="¿Qué mejorar?"
+                            explanation={insight?.action ?? (!p.hasRecipe ? "Completa la receta y revisa su costo." : "Verifica que haya al menos dos productos de la categoría con ventas, precio y costo.")}
+                          >
+                            {insight?.meaning ?? "Aún no hay datos suficientes para clasificarlo."}
+                          </ContextHelp>
+                        </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                           {p.category ? <span>{p.category}</span> : null}
+                          {insight && <Badge variant="secondary">{insight.label}</Badge>}
                           {p.cost <= 0 ? (
                             <Badge variant="outline" className="border-amber-300 text-[10px] text-amber-800 dark:text-amber-300">
                               <TriangleAlert className="size-3" /> Sin costo
@@ -517,7 +490,7 @@ export function RentabilidadManager({
             ↑ el precio está por debajo del sugerido · ✓ ya lo cubre. Precio sugerido = (ingredientes + empaque + comisión fija) ÷
             (1 − utilidad − comisión % − % para fijos), redondeado a {formatCOP(config.redondeo)}. Los productos con{" "}
             <span className="font-medium">costo manual</span> no tienen receta: configúrala en{" "}
-            <Link href="/admin/productos" className="font-medium text-price hover:underline">Productos</Link> para que su costo se actualice solo.
+            <Link href="/admin/productos" className="inline-flex items-center rounded-lg bg-primary/10 px-2.5 py-1.5 font-semibold text-foreground hover:bg-primary/20">Productos</Link> para que su costo se actualice solo.
           </p>
         </CardContent>
       </Card>
@@ -732,9 +705,10 @@ function SimulatorDialog({
                   );
                 })}
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Punto de equilibrio (sin utilidad): {formatCOP(be)}. Los fijos son el {(share * 100).toFixed(1)}% de cada venta.
-              </p>
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                Precio simulado sin utilidad · {formatCOP(be)}
+                <ContextHelp label="Costos fijos en el precio" explanation={`Los costos fijos configurados representan el ${(share * 100).toFixed(1)}% de cada venta. Este cálculo solo aplica al producto.`}>Es el precio estimado que cubre los costos del producto sin dejar ganancia.</ContextHelp>
+              </div>
               <Button
                 className="w-full"
                 disabled={applying === product.id || isPending || breakdown.precio === product.price}

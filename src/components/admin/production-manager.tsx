@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { BarcodeCameraButton } from "@/components/admin/barcode-camera";
 import { TablePagination, usePagination } from "@/components/admin/table-pagination";
+import { conversion } from "@/features/inventory/control";
 import { UNITS } from "@/lib/units";
 
 interface InventoryItem {
@@ -116,9 +117,16 @@ export function ProductionManager({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<string>("");
-  const [quantity, setQuantity] = useState<string>("");
-  const [unitCost, setUnitCost] = useState<string>("");
+  const [quantity, setQuantity] = useState<string>("1");
+  const [presentation,setPresentation]=useState("");
+  const [pack,setPack]=useState("");
   const [items, setItems] = useState<InventoryItem[]>(inventoryItems);
+  const stockUnit=items.find(i=>i.id===selectedItem)?.unit;
+  const purchaseUnit=presentation||stockUnit||"unidad";
+  const automatic=stockUnit?conversion(purchaseUnit,stockUnit):1;
+  const factor=automatic??Number(pack);
+  function chooseItem(id:string){setSelectedItem(id);setPresentation("");setPack("");}
+  const [unitCost, setUnitCost] = useState<string>("");
   const [barcodeInput, setBarcodeInput] = useState("");
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -134,7 +142,7 @@ export function ProductionManager({
     const item = await findInventoryItemByBarcode(code);
     setScanning(false);
     if (item) {
-      setSelectedItem(item.id);
+      chooseItem(item.id);
       setScanMsg({ ok: true, text: `Encontrado: ${item.name}. Solo completa cantidad, costo y describe.` });
     } else {
       setNewItemBarcode(code);
@@ -155,7 +163,7 @@ export function ProductionManager({
       purchase_category: String(fd.get("purchase_category") ?? "") || null,
       description: String(fd.get("description") ?? ""),
       quantity: String(fd.get("quantity") ?? "1"),
-      unit: String(fd.get("unit") ?? "unidad"),
+      unit: purchaseUnit, stock_unit: stockUnit, factor,
       unit_cost: String(fd.get("unit_cost") ?? "0"),
       notes: String(fd.get("notes") ?? ""),
       from_caja: String(fd.get("from_caja") === "on"),
@@ -169,8 +177,8 @@ export function ProductionManager({
 
     toast.success(selectedItem ? "Compra registrada e inventario actualizado" : "Compra registrada");
     setDialogOpen(false);
-    setSelectedItem("");
-    setQuantity("");
+    chooseItem("");
+    setQuantity("1");
     setUnitCost("");
     startTransition(() => router.refresh());
   }
@@ -194,7 +202,7 @@ export function ProductionManager({
 
     if (result.id) {
       setItems((prev) => [...prev, { id: result.id!, name: payload.name, purchase_category: payload.purchase_category, unit: payload.unit, barcode: payload.barcode || null }]);
-      setSelectedItem(result.id);
+      chooseItem(result.id);
     }
 
     toast.success("Insumo creado");
@@ -269,7 +277,7 @@ export function ProductionManager({
 
       {/* Diálogo: registrar compra */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Registrar compra del día</DialogTitle>
           </DialogHeader>
@@ -310,7 +318,7 @@ export function ProductionManager({
               <div className="space-y-2">
                 <Label>Insumo del inventario</Label>
                 <div className="flex gap-2">
-                  <Select value={selectedItem} onValueChange={setSelectedItem}>
+                  <Select value={selectedItem} onValueChange={chooseItem}>
                     <SelectTrigger className="flex-1">
                       <SelectValue placeholder="Seleccionar (opcional)" />
                     </SelectTrigger>
@@ -346,11 +354,11 @@ export function ProductionManager({
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label>Cantidad *</Label>
-                <Input name="quantity" type="number" min={0.1} step="any" required defaultValue={1} onChange={(e) => setQuantity(e.target.value)} />
+                <Input name="quantity" type="number" min={0.001} step="0.001" required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
               </div>
               <div className="space-y-2">
                 <Label>Unidad</Label>
-                <Select name="unit" defaultValue="und">
+                <Select name="unit" value={purchaseUnit} onValueChange={v=>{setPresentation(v);setPack("")}}>
                   <SelectTrigger>
                     <SelectValue placeholder="Selecciona unidad" />
                   </SelectTrigger>
@@ -365,10 +373,15 @@ export function ProductionManager({
               </div>
               <div className="space-y-2">
                 <Label>Costo unitario (COP)</Label>
-                <Input name="unit_cost" type="number" min={0} step="any" inputMode="decimal" placeholder="3250" onChange={(e) => setUnitCost(e.target.value)} />
+                <Input name="unit_cost" type="number" min={0} step="0.01" value={unitCost} inputMode="decimal" placeholder="3250" onChange={(e) => setUnitCost(e.target.value)} />
               </div>
             </div>
 
+            {stockUnit && <div className="space-y-2 rounded-xl bg-muted p-3 text-sm">
+              {automatic===null&&<label>¿Cuántas unidades de inventario ({stockUnit}) contiene 1 {purchaseUnit}?
+                <Input required type="number" min="0.001" step="0.001" value={pack} onChange={e=>setPack(e.target.value)}/></label>}
+              {factor>0&&<p>Entran {(Number(quantity)*factor).toLocaleString("es-CO")} {stockUnit} · Costo por {stockUnit} $ {(Number(unitCost)/factor).toLocaleString("es-CO",{maximumFractionDigits:2})}</p>}
+            </div>}
             {totalCost > 0 && (
               <div className="rounded-lg bg-muted p-3 text-center">
                 <p className="text-xs text-muted-foreground">Costo total</p>
@@ -450,7 +463,7 @@ export function ProductionManager({
             </div>
             <div className="space-y-2">
               <Label>Unidad</Label>
-              <Select name="unit" defaultValue="und">
+              <Select name="unit" defaultValue="unidad">
                 <SelectTrigger>
                   <SelectValue placeholder="Selecciona unidad" />
                 </SelectTrigger>

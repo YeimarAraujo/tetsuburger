@@ -7,8 +7,8 @@ import {
   cajaManualMovementSchema,
   cajaTransferSchema,
 } from "@/features/caja/schema";
-import { BOLSILLO_LABEL } from "@/lib/caja-bolsillos";
-import type { CajaBolsillo } from "@/types/db";
+import { transferRows } from "./transfer";
+import { bogotaToday } from "@/lib/bogota";
 
 export interface ActionResult {
   error?: string;
@@ -73,11 +73,7 @@ export async function createCajaMovement(
   return { id: row.id };
 }
 
-/**
- * Traslada plata de una base a la otra (mismo medio). Se guardan dos filas
- * ligadas por ref_id: sale de una base y entra a la otra, en una sola
- * inserción (o se guardan las dos o ninguna).
- */
+/** Una sola inserción mantiene las dos partes del traslado vinculadas. */
 export async function createCajaTransfer(input: unknown): Promise<ActionResult> {
   const authError = await assertAuth();
   if (authError) return { error: authError };
@@ -86,33 +82,30 @@ export async function createCajaTransfer(input: unknown): Promise<ActionResult> 
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const data = parsed.data;
 
-  const hacia: CajaBolsillo = data.desde === "COMPRAS" ? "GANANCIA" : "COMPRAS";
-  const refId = crypto.randomUUID();
-  const nota = data.description ? ` · ${data.description}` : "";
-  const common = {
-    movement_date: data.movement_date,
-    tipo: "TRASLADO" as const,
-    metodo: data.metodo,
-    fuente: "Traslado entre bases",
-    ref_type: "traslado",
-    ref_id: refId,
-  };
-
   const supabase = await createClient();
-  const { error } = await supabase.from("caja_movements").insert([
-    {
-      ...common,
-      bolsillo: data.desde,
-      amount: -data.amount,
-      description: `Traslado a ${BOLSILLO_LABEL[hacia]}${nota}`,
-    },
-    {
-      ...common,
-      bolsillo: hacia,
-      amount: data.amount,
-      description: `Traslado desde ${BOLSILLO_LABEL[data.desde]}${nota}`,
-    },
-  ]);
+  if (data.modo === "MEDIO") {
+    if (data.movement_date > bogotaToday()) return { error: "La fecha no puede ser futura." };
+    let cents = 0;
+    let lastId: string | undefined;
+    for (;;) {
+      let query = supabase.from("caja_movements")
+        .select("id, amount, bolsillo")
+        .eq("metodo", data.metodo)
+        .lte("movement_date", data.movement_date)
+        .order("id").limit(500);
+      if (lastId) query = query.gt("id", lastId);
+      const { data: rows, error } = await query;
+      if (error || !rows) return { error: "No se pudo comprobar el saldo." };
+      if (!rows.length) break;
+      for (const row of rows) {
+        if ((row.bolsillo ?? "GANANCIA") === data.desde) cents += Math.round(Number(row.amount) * 100);
+      }
+      lastId = rows[rows.length - 1].id;
+    }
+    if (cents < Math.round(data.amount * 100)) return { error: "Saldo insuficiente en el medio de origen para esa fecha." };
+  }
+  const pair = transferRows(data, crypto.randomUUID());
+  const { error } = await supabase.from("caja_movements").insert([...pair]);
 
   if (error) return { error: "No se pudo registrar el traslado" };
 

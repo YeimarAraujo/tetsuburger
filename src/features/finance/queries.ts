@@ -1,3 +1,4 @@
+import { periodCuts } from "@/features/inventory/control";
 import "server-only";
 import { addDays } from "@/lib/sales-analytics";
 import { kitchenPrefix, kitchenPeriodSchema, periodKey, recentKitchenPeriods, type KitchenHistory } from "./kitchen-period";
@@ -38,7 +39,7 @@ export async function getKitchenHistory(from: string, to: string): Promise<Kitch
   const db = await createClient();
   const key = periodKey(from, to);
   const previous = addDays(from, -1);
-  const [saved, prior, recent] = await Promise.all([
+  const [saved, prior, recent, counts, comparison] = await Promise.all([
     db.from("settings").select("value, updated_at").eq("key", key).eq("is_public", false).maybeSingle(),
     db.from("settings").select("value").eq("is_public", false)
       .like("key", kitchenPrefix + previous + ":%").not("value->>closing", "is", null)
@@ -46,17 +47,23 @@ export async function getKitchenHistory(from: string, to: string): Promise<Kitch
     db.from("settings").select("key,value").eq("is_public", false)
       .like("key", kitchenPrefix + "%")
       .order("updated_at", { ascending: false }).order("key", { ascending: false }).limit(12),
+    db.from("settings").select("key,value").eq("is_public",false).in("key",[
+      "stocktake:"+from+":opening","stocktake:"+previous+":closing","stocktake:"+to+":closing","stocktake:"+previous+":quick","stocktake:"+to+":quick"
+    ]),
+    db.rpc("kitchen_comparison",{first_day:from,last_day:to}),
   ]);
   const current = kitchenPeriodSchema.safeParse(saved.data?.value);
   const priorPeriod = kitchenPeriodSchema.safeParse(prior.data?.value);
   const unavailable = !!saved.error || (!!saved.data && (!current.success ||
     current.data.from !== from || current.data.to !== to));
   return {
+    ...periodCuts(counts.data??[],from,previous,to),
+    comparison:comparison.error?null:comparison.data,
     current: current.success && !unavailable ? current.data : null,
     version: saved.data?.updated_at ?? null,
     previousClosing: priorPeriod.success && priorPeriod.data.to === previous ? priorPeriod.data.closing : null,
     recent: recentKitchenPeriods(recent.data ?? []),
-    historyError: !!recent.error || !!prior.error,
+    historyError: !!counts.error || !!recent.error || !!prior.error,
     unavailable,
   };
 }

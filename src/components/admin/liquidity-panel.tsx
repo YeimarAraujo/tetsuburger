@@ -1,5 +1,8 @@
 "use client";
 
+import { BusinessStatusBadge } from "./business-status-badge";
+import { ContextHelp } from "@/components/admin/context-help";
+
 import { useState } from "react";
 import { formatPaymentCOP as money } from "@/lib/format";
 import { labels, reconcile, withdrawal, type Liquidity, type OperatingResult } from "@/features/finance/liquidity";
@@ -24,10 +27,16 @@ export function LiquidityPanel({ flow, result: operating }: { flow: Liquidity; r
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader>
-          <CardTitle>Flujo de efectivo del período</CardTitle>
-          <p className="text-xs text-muted-foreground">Efectivo y transferencias según la fecha del movimiento. Se excluyen traslados compensados.</p>
+          <CardTitle className="flex items-center justify-between gap-2">Flujo de efectivo del período <ContextHelp label="Movimientos incluidos" explanation={"Entradas de " + money(flow.incoming) + " menos salidas de " + money(flow.outgoing) + " = " + money(flow.change) + ". Se excluyen traslados compensados."}>Es el cambio en el dinero de caja y bancos durante el período, según la fecha de cada movimiento.</ContextHelp></CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          <BusinessStatusBadge status={{
+            tone: flow.change < 0 ? "attention" : flow.change > 0 ? "positive" : "neutral",
+            label: flow.change < 0 ? "Caja en descenso" : flow.change > 0 ? "Caja en aumento" : "Caja estable",
+            title: "Cambio de caja en el período",
+            detail: money(flow.opening) + " al inicio y " + money(flow.closing) + " al cierre.",
+            action: "Compara cobros, compras pagadas y retiros con los movimientos del banco.",
+          }} />
           <Line label="Saldo inicial" amount={flow.opening} />
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs tabular-nums sm:text-sm">
@@ -42,12 +51,12 @@ export function LiquidityPanel({ flow, result: operating }: { flow: Liquidity; r
               <tfoot><tr><th className="pt-2 text-left">Total</th><th>{money(flow.incoming)}</th><th>{money(flow.outgoing)}</th></tr></tfoot>
             </table>
           </div>
-          <div className="rounded-lg bg-muted/50 p-3">
+          <div className="space-y-2 rounded-2xl border border-emerald-600/15 bg-emerald-500/5 p-4 tabular-nums">
             <Line label="Flujo neto" amount={flow.change} />
             <Line label="Saldo final" amount={flow.closing} />
           </div>
           <details>
-            <summary className="cursor-pointer font-medium">¿Por qué difieren utilidad y caja?</summary>
+            <summary className="cursor-pointer font-medium">Comparar utilidad y caja</summary>
             <div className="mt-2 text-xs">
               <Line label="Utilidad registrada" amount={operating.netProfit} />
               {reconcile(flow, operating).map(row => <Line key={row.label} {...row} />)}

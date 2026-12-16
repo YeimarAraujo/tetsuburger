@@ -100,6 +100,7 @@ export const ADMIN_SECTIONS: Record<
     { href: "/admin/caja", label: "Caja y pagos" },
     { href: "/admin/cierres", label: "Cierres" },
     { href: "/admin/reportes", label: "Reportes" },
+    { href: "/admin/finanzas/guia", label: "Guía de gestión" },
   ],
   configuracion: [
     { href: "/admin/configuracion", label: "Negocio" },

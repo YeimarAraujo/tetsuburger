@@ -30,6 +30,7 @@ export async function classifyPurchase(input: unknown) {
   if (error) return { error: error.code === "23514" ? "El reparto supera el total o está incompleto." : "No se pudo clasificar la compra." };
   if (!data) return { error: "La compra cambió en otra sesión. Actualiza antes de continuar." };
   revalidatePath("/admin/finanzas");
+  revalidatePath("/admin/inventario");
   revalidatePath("/admin/produccion");
   return {};
 }

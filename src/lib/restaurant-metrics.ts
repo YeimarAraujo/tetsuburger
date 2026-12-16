@@ -41,7 +41,7 @@ export function laborExpenses(rows: { category?: { name: string } | null;
 }
 
 type Dish = { id: string; category: string | null; price: number; cost: number; sold30: number };
-type Insight = { label: string; action: string; share: string; average: number };
+type Insight = { meaning: string; label: string; action: string; share: string; average: number };
 
 export function menuInsights(items: Dish[]) {
   const groups = new Map<string, Dish[]>();
@@ -60,13 +60,16 @@ export function menuInsights(items: Dish[]) {
       key: p.id, name: p.id, units: p.sold30, revenue: p.price * p.sold30, cost: p.cost * p.sold30,
     })));
     for (const item of matrix) {
-      const [label, action] = item.marginPerUnit <= 0
-        ? ["Sin aporte positivo", "Verifica receta y precio antes de ofrecer descuentos."]
-        : item.menuClass === "estrella" ? ["Estrella", "Protege el abastecimiento y la consistencia de la receta."]
-        : item.menuClass === "caballo" ? ["Caballo de batalla", "Pesa la porción y prueba un adicional con buen margen."]
-        : item.menuClass === "rompecabezas" ? ["Enigma", "Prueba otra foto o descripción y mide unidades y aporte."]
-        : ["Baja rotación y aporte", "Comprueba disponibilidad y merma antes de simplificar la carta."];
-      result.set(item.key, { label, action, share: percent(item.units, units), average });
+      const [label, meaning, action] = item.marginPerUnit <= 0
+        ? ["Sin aporte positivo", item.marginPerUnit < 0 ? "Pierdes dinero en cada unidad porque cuesta más de lo que cobras." : "El precio apenas cubre el costo del producto. No queda dinero para los gastos fijos.", "Verifica los costos de la receta y ajusta el precio antes de ofrecer descuentos."]
+        : item.menuClass === "estrella"
+          ? ["Estrella", "Se vende bien y deja por unidad tanto o más que el promedio de su categoría.", "Destácalo en el menú y asegúrate de tener ingredientes en las horas de mayor demanda."]
+        : item.menuClass === "caballo"
+          ? ["Caballo de batalla", "Se vende bien, pero deja menos por unidad que el promedio de su categoría.", "Controla el tamaño de las porciones y ofrece un adicional que deje buen margen."]
+        : item.menuClass === "rompecabezas"
+          ? ["Enigma", "Se vende poco, pero deja por unidad tanto o más que el promedio de su categoría.", "Dale más visibilidad en el menú y prueba una foto nueva antes de bajar el precio."]
+          : ["Baja rotación y aporte", "Se vende poco y deja menos por unidad que el promedio de su categoría.", "Revisa si estuvo disponible. Si sigue vendiendo poco, simplifica la receta o prueba reemplazarlo."];
+      result.set(item.key, { label, meaning, action, share: percent(item.units, units), average });
     }
   }
   return result;

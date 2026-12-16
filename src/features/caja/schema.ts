@@ -33,12 +33,10 @@ export const cajaManualMovementSchema = z.object({
 
 export type CajaManualMovementInput = z.infer<typeof cajaManualMovementSchema>;
 
-/** Traslado de plata de una base a la otra (mismo medio de pago). */
+/** Cambia solo una dimensión del saldo por traslado. */
 export const cajaTransferSchema = z.object({
-  movement_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
-  /** Base de la que sale; entra a la otra. */
+  modo: z.enum(["BASE", "MEDIO"]).default("BASE"),
+  movement_date: z.iso.date("Fecha inválida"),
   desde: cajaBolsilloSchema,
   metodo: z.enum(["EFECTIVO", "TRANSFERENCIA"]).default("EFECTIVO"),
   amount: z.coerce

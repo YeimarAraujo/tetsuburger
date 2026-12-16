@@ -102,7 +102,7 @@ function CartLines() {
   );
 }
 
-export function Header() {
+export function Header({ showWhatsApp = true }: { showWhatsApp?: boolean }) {
   const [open, setOpen] = useState(false);
   const items = useCart((s) => s.items);
   const promos = usePromotions();
@@ -119,7 +119,7 @@ export function Header() {
           </Link>
 
           <div className="flex items-center gap-2">
-            <WhatsappFab />
+            {showWhatsApp && <WhatsappFab />}
             <SheetTrigger asChild>
               <Button
                 variant="outline"

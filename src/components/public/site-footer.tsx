@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { Clock, MapPin } from "lucide-react";
 import { site } from "@/config/site";
 import { whatsappContactUrl } from "@/lib/whatsapp";
@@ -46,7 +47,7 @@ function FooterColumn({ title, links }: { title: string; links: FooterLink[] }) 
   );
 }
 
-export async function SiteFooter() {
+export async function SiteFooter({ floatingActions = false }: { floatingActions?: boolean }) {
   const hours = formatHoursSummary(await getPublicHours());
   const phone = site.phone.replace(/\s/g, "");
 
@@ -78,7 +79,7 @@ export async function SiteFooter() {
   ];
 
   return (
-    <footer className="relative isolate overflow-hidden bg-primary text-white">
+    <footer className={cn("relative isolate overflow-hidden bg-primary text-white", floatingActions && "pb-[calc(5rem+env(safe-area-inset-bottom))]")}>
       <BurgerPattern id="footer" />
 
       {/* Filo de marca */}

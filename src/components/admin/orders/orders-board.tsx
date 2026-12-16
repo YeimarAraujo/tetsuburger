@@ -62,6 +62,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { KitchenTicket } from "./kitchen-ticket";
 import { CourierAssignment } from "@/components/admin/orders/courier-assignment";
 import type { CourierOption } from "@/features/couriers/types";
 
@@ -1131,6 +1132,7 @@ function OrderCard({
         </p>
       ) : null}
 
+      <KitchenTicket order={order} />
       {/* Cobro */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
         <div className="min-w-0">

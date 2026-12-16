@@ -1,0 +1,87 @@
+.shell {
+  margin: -8px;
+  min-height: 100dvh;
+  background: linear-gradient(#17251f 205px, #fffaf4 205px);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color: #17251f;
+}
+.shell main {
+  max-width: 460px;
+  margin: auto;
+  padding: calc(28px + env(safe-area-inset-top)) 20px
+    calc(40px + env(safe-area-inset-bottom));
+}
+.shell header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: white;
+  font-size: 22px;
+  font-weight: 750;
+  margin-bottom: 24px;
+}
+.shell img {
+  border-radius: 14px;
+}
+.shell section {
+  background: white;
+  border: 1px solid #eae6de;
+  box-shadow: 0 10px 32px #17251f0c;
+  border-radius: 24px;
+  padding: 22px;
+  margin: 16px 0;
+}
+.shell h1,
+.shell h2 {
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+  margin: 8px 0 18px;
+}
+.shell small {
+  display: block;
+  color: #58655f;
+  font-weight: 600;
+  margin: 8px 0;
+}
+.shell :is(input, button, a) {
+  box-sizing: border-box;
+  width: 100%;
+  display: block;
+  border: 1px solid #dae1de;
+  padding: 14px;
+  border-radius: 14px;
+  font: inherit;
+  margin: 8px 0 16px;
+  color: inherit;
+  background: white;
+}
+.shell :is(button, a) {
+  cursor: pointer;
+  text-align: center;
+  font-weight: 650;
+  text-decoration: none;
+  background: #edf3ef;
+  border: 0;
+}
+.shell form button,
+.shell section button:first-of-type {
+  background: oklch(0.698 0.197 38);
+  color: white;
+}
+.shell button:disabled {
+  opacity: 0.6;
+}
+.shell [role="alert"] {
+  color: #a32814;
+}
+.install {
+  color: #47544d;
+  padding: 0 10px;
+}
+@media (display-mode: standalone) {
+  .install {
+    display: none;
+  }
+}

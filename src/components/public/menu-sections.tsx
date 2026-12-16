@@ -341,8 +341,10 @@ export function MenuSections({ sections }: { sections: MenuSection[] }) {
         type="button"
         onClick={() => window.scrollTo({ top: 0, behavior: smoothBehavior() })}
         aria-label="Volver arriba"
+        tabIndex={showTop ? 0 : -1}
+        aria-hidden={!showTop}
         className={cn(
-          "fixed bottom-20 right-5.5 z-40 grid size-11 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30",
+          "fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 sm:right-6 grid size-11 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30",
           "transition-all duration-300 hover:-translate-y-0.5 active:scale-95",
           showTop
             ? "translate-y-0 opacity-100"
