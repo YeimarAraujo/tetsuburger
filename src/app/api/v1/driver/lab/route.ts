@@ -290,6 +290,8 @@ export const POST = driverRoute(async (request) => {
       await limit("push:" + row.id + ":" + alert, 10);
       notice = randomUUID();
       state.drivers[alert].notice = notice;
+      state.drivers[alert].queuedNotice = notice;
+      state.drivers[alert].noticeJob = a==="assign"?job?.id:undefined;
       if (job && a === "assign") job.notice = notice;
       logLab(state, "Aviso solicitado · " + state.drivers[alert].name);
     }

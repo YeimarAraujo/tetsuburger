@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { AssignmentPush } from "@/components/admin/push-status";
 import { toast } from "sonner";
 import { assignCourier, setDeliveryOffer } from "@/features/couriers/actions";
 import type { CourierOption } from "@/features/couriers/types";
@@ -81,6 +82,7 @@ export function CourierAssignment({
             <option key={row.id} value={row.id} disabled={!row.active}>{row.name}{row.active ? "" : " (inactivo)"}</option>
           ))}
         </select>
+        {selection!==courierId&&<AssignmentPush preview order={orderId} driver={selection}/>}
         {selection === "external" && (
           <div className="grid gap-2">
             <label className="grid gap-1">Proveedor <Input name="provider" required maxLength={100} defaultValue={providerName ?? ""} /></label>

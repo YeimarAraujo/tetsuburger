@@ -7,6 +7,7 @@ import { CourierSettlementCard } from "@/components/admin/courier-settlements";
 import { DeliveryProviderControls } from "@/components/admin/delivery-provider-controls";
 import { DeliveryPricingPanel } from "@/components/admin/delivery-pricing-panel";
 import { DeliveryTrackingRefresh } from "@/components/admin/delivery-tracking-refresh";
+import {PushOverview} from "@/components/admin/push-status";
 import {Fleet} from "@/components/admin/fleet";
 import { PageHeader } from "@/components/admin/page-header";
 import { Button } from "@/components/ui/button";
@@ -120,6 +121,7 @@ export default async function CouriersPage() {
                   <Button variant="outline" size="sm" asChild><Link href="/admin/pedidos">Abrir tablero</Link></Button>
                 </div>
               </div>
+              {staff.ok&&<PushOverview/>}
               <Fleet admin={!!staff.isAdmin}/>
               {[...waiting,...onTheWay].filter(o=>o.courier_external).map(o=><p key={o.id} className="p-3 text-sm">#{o.order_number} · Externo · {o.status==="LISTO"?"Por salir":"En camino"} · Seguimiento manual</p>)}
             </section>

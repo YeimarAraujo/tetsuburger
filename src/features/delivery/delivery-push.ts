@@ -24,8 +24,10 @@ const pushText = {
 const batchSchema = z.array(
   z.object({
     id: z.uuid(),
-    assignment_id: z.uuid(),
-    device_id: z.uuid(),
+    assignment_id: z.uuid().nullable(),
+    lab_id: z.uuid().nullable(),
+    provider: z.string().nullable(),
+    device_id: z.uuid().nullable(),
     courier_id: z.uuid(),
     kind: z.enum(["OFFERED", "ASSIGNED", "READY", "REASSIGNED", "CANCELLED"]),
     assignment_version: z.number().int(),
@@ -34,7 +36,8 @@ const batchSchema = z.array(
   }),
 );
 
-type BatchEntry = z.infer<typeof batchSchema>[number] & { lab?: string };
+type QueueRow = z.infer<typeof batchSchema>[number];
+type BatchEntry = QueueRow & { assignment_id: string; lab?: string; detail?: string };
 type Sender = { project: string; bearer: string };
 type Database = ReturnType<typeof createAdminClient>;
 
@@ -129,6 +132,7 @@ async function sendPush(sender: Sender, token: string, event: BatchEntry) {
       cache: "no-store",
     },
   ).catch(() => null);
+  if (!response?.ok) event.detail=response ? "FCM HTTP "+response.status : "FCM sin conexión";
   if (!response || response.status === 429 || response.status >= 500)
     return "retry";
   if (response.ok) return "sent";
@@ -155,7 +159,7 @@ async function sendPush(sender: Sender, token: string, event: BatchEntry) {
 
 async function sendWeb(token: string, event: BatchEntry) {
   const vapidDetails = vapid();
-  if (!vapidDetails) return "retry";
+  if (!vapidDetails) { event.detail="Falta VAPID";return "retry"; }
   const sub = subscription.safeParse(JSON.parse(token.slice(4)));
   if (!sub.success) return "invalid_device";
   try {
@@ -176,6 +180,7 @@ async function sendWeb(token: string, event: BatchEntry) {
     );
     return "sent";
   } catch (error) {
+    event.detail=error instanceof webpush.WebPushError ? "Web Push HTTP "+error.statusCode : "Web Push sin conexión";
     return error instanceof webpush.WebPushError &&
       [404, 410].includes(error.statusCode)
       ? "invalid_device"
@@ -187,6 +192,17 @@ async function processEntry(
   sender: Sender | null,
   event: BatchEntry,
 ) {
+  if(!event.device_id)return "invalid_device";
+  if(event.lab_id){
+    const lab=await db.from("dispatch_labs").select("code,state,expires_at").eq("id",event.lab_id).maybeSingle();
+    if(lab.error)return "retry";
+    const member=lab.data?.state?.drivers?.[event.courier_id];
+    const job=lab.data?.state?.jobs?.find((j:{notice?:string})=>j.notice===event.id);
+    if(!lab.data || Date.parse(lab.data.expires_at)<=Date.now() || member?.notice!==event.id ||
+      member.device!==event.device_id || member.ack===event.id ||
+      (member.noticeJob && (!job || job.stage!=="Asignado" || job.driver!==event.courier_id)))return "expired";
+    event.lab=lab.data.code;
+  }
   const [device, job, courier] = await Promise.all([
     db
       .from("delivery_devices")
@@ -194,9 +210,9 @@ async function processEntry(
       .eq("id", event.device_id)
       .eq("courier_id", event.courier_id)
       .maybeSingle(),
-    db
+    event.lab_id ? {data:{status:"ASSIGNED",version:event.assignment_version,courier_id:event.courier_id,accepted_at:null,handed_at:null},error:null} : db
       .from("delivery_assignments")
-      .select("status,version,courier_id,accepted_at")
+      .select("status,version,courier_id,accepted_at,handed_at")
       .eq("id", event.assignment_id)
       .maybeSingle(),
     db
@@ -216,7 +232,7 @@ async function processEntry(
   )
     return "expired";
 
-  if (event.kind === "ASSIGNED" && job.data.accepted_at) return "expired";
+  if (event.kind === "ASSIGNED" && (job.data.accepted_at || job.data.handed_at)) return "expired";
   if (event.kind === "OFFERED") {
     if (
       !courier.data.available ||
@@ -233,6 +249,7 @@ async function processEntry(
       return "expired";
   }
 
+  if(!device.data.token.startsWith("web:")&&!sender)event.detail="Firebase sin credenciales válidas";
   const result = device.data.token.startsWith("web:")
     ? await sendWeb(device.data.token, event)
     : sender
@@ -250,23 +267,16 @@ async function processEntry(
   return result;
 }
 
-export async function processDeliveryPushBatch() {
+export async function processDeliveryPushBatch(notice?:string) {
   const db = createAdminClient();
-  const flags = await db
-    .from("settings")
-    .select("key")
-    .in("key", ["delivery_module_enabled", "delivery_push_enabled"])
-    .eq("value", "true");
-  if (flags.error) throw new Error("PUSH_FLAGS_UNAVAILABLE");
-  if (flags.data.length !== 2) return { enabled: false, processed: 0 };
-
-  const sender = await authorizedSender().catch(() => null);
-  if (!sender && !vapid()) return { enabled: false, processed: 0 };
-  const { data, error } = await db.rpc("claim_delivery_notification_batch");
+  const { data, error } = await db.rpc("claim_dispatch_events", {p_notice:notice??null});
   if (error) throw new Error("PUSH_OUTBOX_UNAVAILABLE");
   const batch = batchSchema.parse(data);
+  const sender = batch.some(e=>e.provider!=="PWA") ? await authorizedSender().catch(() => null) : null;
   const updates = await Promise.all(
-    batch.map(async (event) => {
+    batch.map(async (row) => {
+      const event:BatchEntry={...row,assignment_id:row.assignment_id??row.id};
+      if(!row.lab_id&&!row.assignment_id) throw new Error("INVALID_SCOPE");
       const result = await processEntry(db, sender, event).catch(() => "retry");
       const retry = result === "retry" && event.attempts < 5;
       const update = retry
@@ -282,7 +292,7 @@ export async function processDeliveryPushBatch() {
           };
       const { error: updateError } = await db
         .from("delivery_notification_outbox")
-        .update(update)
+        .update({...update,detail:event.detail??(result==="retry"?"Error temporal":null)})
         .eq("id", event.id)
         .eq("attempts", event.attempts)
         .is("finished_at", null);
@@ -290,50 +300,18 @@ export async function processDeliveryPushBatch() {
     }),
   );
 
-  await db
-    .from("delivery_notification_outbox")
-    .delete()
-    .lt("finished_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
-  return { enabled: true, processed: updates.filter(Boolean).length };
+  if(updates.some(ok=>!ok))throw new Error("PUSH_RESULTS_UNAVAILABLE");
+  return {enabled:true,processed:updates.length};
 }
 
-export async function sendLabAlert(
-  driver: string,
-  device: string,
-  code: string,
-  id: string,
-) {
-  const { data } = await createAdminClient()
-    .from("delivery_devices")
-    .select("token")
-    .eq("id", device)
-    .eq("courier_id", driver)
-    .maybeSingle();
-  if (!data) return "Dispositivo sin registrar";
-  const event: BatchEntry = {
-    lab: code,
-    id,
-    assignment_id: id,
-    kind: "ASSIGNED",
-    device_id: device,
-    courier_id: driver,
-    attempts: 1,
-    assignment_version: 1,
-    created_at: new Date().toISOString(),
-  };
-  try {
-    const web = data.token.startsWith("web:");
-    const sender = web ? null : await authorizedSender();
-    if (web ? !vapid() : !sender) return "Proveedor sin configurar";
-    const result = web
-      ? await sendWeb(data.token, event)
-      : sender
-        ? await sendPush(sender, data.token, event)
-        : "retry";
-    return result === "sent"
-      ? "Proveedor aceptó el aviso"
-      : "Proveedor sin confirmar · " + result;
-  } catch {
-    return "Error del proveedor";
-  }
+export async function sendLabAlert(driver:string,device:string,_code:string,id:string){
+  try{
+    await processDeliveryPushBatch(id);
+    const {data}=await createAdminClient().from("delivery_notification_outbox")
+      .select("result,detail").eq("id",id).eq("courier_id",driver).not("lab_id","is",null).maybeSingle();
+    if(!data)return "Dispositivo sin registrar o cola no disponible";
+    if(data.result==="sent")return "Proveedor aceptó el aviso";
+    if(data.result==="invalid_device")return "Dispositivo caducado · Activa avisos";
+    return (data.detail??"Esperando al proveedor")+(data.result==="retry"?" · Reintento pendiente":"");
+  }catch{return "No se pudo comprobar la cola de avisos";}
 }

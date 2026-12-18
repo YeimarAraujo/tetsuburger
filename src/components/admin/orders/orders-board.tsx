@@ -66,6 +66,7 @@ import { Badge } from "@/components/ui/badge";
 import { phaseLabel, type Phase } from "@/features/delivery/logistics";
 import { KitchenTicket } from "./kitchen-ticket";
 import { CourierAssignment } from "@/components/admin/orders/courier-assignment";
+import { PushProvider,AssignmentPush } from "@/components/admin/push-status";
 import type { CourierOption } from "@/features/couriers/types";
 
 export interface BoardOrder {
@@ -614,6 +615,7 @@ export function OrdersBoard({
           <Button className="ml-auto" size="sm" disabled={pendingIds.has(o.id)} onClick={() => handleAdvance(o, "ENTREGADO")}>Confirmar recaudo</Button>
         </div>)}
       </section>}
+      <PushProvider>
       {/* Columnas */}
       <div className="grid gap-3 lg:grid-cols-5">
         {BOARD_COLUMNS.map((status) => {
@@ -672,6 +674,7 @@ export function OrdersBoard({
         })}
       </div>
 
+      </PushProvider>
       <Dialog open={!!deliveryTarget} onOpenChange={(open) => { if (!open) setDeliveryTarget(null); }}>
         <DialogContent>
           <DialogHeader>
@@ -1220,6 +1223,7 @@ function OrderCard({
         {order.courier_id && <span>Domiciliario · {couriers?.find(c => c.id === order.courier_id)?.name ?? "Asignado"}</span>}
         {order.driver_handoff_at && order.status === "EN_CAMINO" && <strong>Entregado al cliente · Confirmar recaudo en caja</strong>}
       </div>}
+      {isDelivery && !order.driver_handoff_at && order.courier_id && !order.courier_external && <AssignmentPush order={order.id} driver={order.courier_id}/>}
       {isDelivery && !order.driver_handoff_at && couriers && (
         <CourierAssignment key={`${order.courier_id ?? order.courier_external}-${order.courier_rate}-${order.delivery_external_provider}-${order.delivery_external_cost}`}
           orderId={order.id} courierId={order.courier_id} external={order.courier_external}

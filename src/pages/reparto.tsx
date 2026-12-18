@@ -61,6 +61,7 @@ type Job = {
   rate: number;
   neighborhood: string | null;
   address?: string;
+  address_notes?: string; // casa, apto, referencias ("portón negro, frente a la tienda")
   customer_phone?: string;
   customer_name?: string;
   order_status: string;
@@ -78,7 +79,20 @@ function vapidKey(key: string) {
     .replace(/-/g, "+")
     .replace(/_/g, "/");
   const raw = atob(padded);
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0)) as BufferSource;
+  const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  // Una clave pública VAPID válida mide 65 bytes y empieza por 0x04 ("B…" en texto).
+  if (bytes.length !== 65 || bytes[0] !== 4)
+    throw new Error(
+      "la clave pública VAPID no es válida (NEXT_PUBLIC_DELIVERY_VAPID_KEY debe ser la Public Key, ~87 caracteres y empezar por B)",
+    );
+  return bytes;
+}
+
+function matchesKey(sub:PushSubscription,key:string){
+  const raw=sub.options.applicationServerKey;
+  if(!raw)return true;
+  const expected=vapidKey(key);
+  return raw.byteLength===expected.length && new Uint8Array(raw).every((v,i)=>v===expected[i]);
 }
 
 async function api<T>(token: string, path: string, body?: object): Promise<T> {
@@ -226,6 +240,7 @@ function RideMap({ job, token }: { job: Job; token: string }) {
     durationSeconds?: number;
     path?: [number, number][];
     provider?: string;
+    precision?: "exact" | "street" | "approx";
   };
   const [route, setRoute] = useState<Route>();
   const [note, setNote] = useState("");
@@ -253,6 +268,13 @@ function RideMap({ job, token }: { job: Job; token: string }) {
           <MapPin size={16} />
           <small>Recogida · {route.pickupAddress}</small>
         </div>
+      )}
+      {route && route.precision === "approx" && (
+        <p className={styles.cash}>
+          <MapPin size={20} />
+          Ubicación aproximada (solo barrio). Pide el pin al cliente con
+          “Pedir ubicación” antes de salir.
+        </p>
       )}
       {dest && (
         <>
@@ -465,6 +487,7 @@ function Shift({ session }: { session: Session }) {
   const [selected, select] = useState("");
   const [connected, online] = useState(false);
   const [pushInfo, inform] = useState("");
+  const [pushOn, setPushOn] = useState(true); // true por defecto para no parpadear el aviso
   async function activateAlerts() {
     try {
       const key = process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY;
@@ -473,14 +496,34 @@ function Shift({ session }: { session: Session }) {
         return;
       }
       if (!("PushManager" in window) || !("Notification" in window))
-        throw Error();
+        throw new Error(
+          "este navegador no admite avisos (en iPhone hay que abrir la app desde el ícono de inicio)",
+        );
       if ((await Notification.requestPermission()) !== "granted") {
         inform("Permite notificaciones en los ajustes del dispositivo.");
         return;
       }
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () =>
+              reject(
+                new Error(
+                  "el service worker no está activo (revisa que /reparto-sw.js exista)",
+                ),
+              ),
+            8000,
+          ),
+        ),
+      ]);
+      let previous=await reg.pushManager.getSubscription();
+      if(previous&&!matchesKey(previous,key)){
+        await previous.unsubscribe();
+        previous=null;
+      }
       const sub =
-        (await reg.pushManager.getSubscription()) ??
+        previous ??
         (await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: vapidKey(key),
@@ -489,12 +532,13 @@ function Shift({ session }: { session: Session }) {
         platform: "web",
         subscription: sub.toJSON(),
       });
+      setPushOn(true);
       inform("Avisos activados en este dispositivo.");
       return true;
-    } catch {
-      inform(
-        "No se pudieron activar los avisos. En iPhone abre la app desde la pantalla de inicio.",
-      );
+    } catch (e) {
+      // Muestra la causa real para poder corregirla.
+      const why = e instanceof Error ? e.name + ": " + e.message : "";
+      inform("No se pudieron activar los avisos" + (why ? " · " + why : "") + ".");
     }
   }
   const seen = useRef(new Set<string>());
@@ -666,6 +710,26 @@ function Shift({ session }: { session: Session }) {
       return () => clearTimeout(t);
     }
   }, [sync, refresh]);
+  // ¿Este teléfono ya tiene los avisos activados?
+  useEffect(() => {
+    if (
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window) ||
+      !("Notification" in window)
+    ) {
+      const timer=setTimeout(()=>setPushOn(false),0);
+      return ()=>clearTimeout(timer);
+    }
+    void navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then(async(sub)=>{
+        const key=process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY;
+        if(!sub||!key||Notification.permission!=="granted"||!matchesKey(sub,key)){setPushOn(false);return;}
+        await api(token,"devices",{platform:"web",subscription:sub.toJSON()});
+        setPushOn(true);
+      })
+      .catch(() => setPushOn(false));
+  }, [token]);
   const active =
     view?.assigned.find((j) => j.id === selected) ?? view?.assigned[0];
   if (lab !== null && view && !view.driver.available && !active)
@@ -814,6 +878,30 @@ function Shift({ session }: { session: Session }) {
             </section>
           )}
 
+          {tab === 0 && !pushOn && (
+            <section className={styles.card}>
+              <div className={styles.row}>
+                <Bell size={20} />
+                <b>Activa los avisos de pedidos</b>
+              </div>
+              <p className={styles.muted}>
+                Así te suena el teléfono cuando llegue un pedido, aunque tengas
+                la app cerrada. En iPhone ábrela desde el ícono de la pantalla
+                de inicio.
+              </p>
+              <button
+                className={styles.btnPrimary}
+                onClick={async () => {
+                  if (await activateAlerts()) setPushOn(true);
+                }}
+              >
+                <Bell size={18} />
+                Activar avisos
+              </button>
+              {pushInfo && <small role="status">{pushInfo}</small>}
+            </section>
+          )}
+
           {tab === 3 && (
             <section>
               <div className={styles.profileHead}>
@@ -837,12 +925,14 @@ function Shift({ session }: { session: Session }) {
                       ? "Termina tu entrega antes de probar"
                       : "Modo prueba · ingresar código"}
                 </button>
-                {process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY && (
-                  <button onClick={activateAlerts}>
-                    <Bell size={20} />
-                    Activar avisos de pedidos
-                  </button>
-                )}
+                <button
+                  onClick={async () => {
+                    if (await activateAlerts()) setPushOn(true);
+                  }}
+                >
+                  <Bell size={20} />
+                  {pushOn ? "Avisos activados · volver a registrar" : "Activar avisos de pedidos"}
+                </button>
                 {pushInfo && <small role="status">{pushInfo}</small>}
                 <button
                   onClick={async () => {
@@ -979,6 +1069,12 @@ function Shift({ session }: { session: Session }) {
                   </strong>
                 </div>
                 <h2 className={styles.address}>{active.address}</h2>
+                {(active.neighborhood || active.address_notes) && (
+                  <p className={styles.muted}>
+                    {active.neighborhood}
+                    {active.address_notes ? " · " + active.address_notes : ""}
+                  </p>
+                )}
                 <div className={styles.customer}>
                   <div className={styles.avatar}>
                     {(active.customer_name || "C")[0].toUpperCase()}

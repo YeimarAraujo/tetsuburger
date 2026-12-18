@@ -28,6 +28,8 @@ export type LabDriver = {
   uid?: string;
   device?: string;
   alerts: boolean;
+  queuedNotice?: string;
+  noticeJob?:string;
   pushStatus?: "pending" | "denied" | "registration-error" | "missing-config" | "registered";
   sound?: string;
   gps?: string;

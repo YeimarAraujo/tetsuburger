@@ -50,8 +50,9 @@ self.addEventListener("push", (e) =>
         icon: "/reparto-180.png",
         badge: "/reparto-180.png",
         // Con la app a la vista suena la propia página; en segundo plano suena el sistema.
-        silent: !!visible && !test,
-        vibrate: [250, 120, 250, 120, 400],
+        ...(visible && !test
+          ? { silent: true }
+          : { vibrate: [250, 120, 250, 120, 400] }),
         requireInteraction: !visible,
         tag: test ? "prueba" : id + ":" + event,
         renotify: !!test,
