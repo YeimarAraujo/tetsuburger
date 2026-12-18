@@ -87,10 +87,10 @@ async function api<T>(token: string, path: string, body?: object): Promise<T> {
 }
 
 function Tracking({ job, token }: { job: Job; token: string }) {
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(true);
   const [note, setNote] = useState("");
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !navigator.geolocation) return;
     let last = 0;
     let live = true,
       sending = false;
@@ -170,20 +170,7 @@ function Tracking({ job, token }: { job: Job; token: string }) {
   }, [enabled, job.id, job.version, token]);
   return (
     <>
-      <button
-        onClick={() => {
-          setNote("");
-          if (enabled)
-            void fetch("/api/v1/driver/deliveries/shift/location", {
-              method: "DELETE",
-              headers: { Authorization: "Bearer " + token },
-            }).catch(() => {});
-          if (navigator.geolocation) setEnabled(!enabled);
-          else setNote("GPS no disponible");
-        }}
-      >
-        {enabled ? "Detener ubicación" : "Compartir ubicación con el negocio"}
-      </button>
+      {!enabled && <button onClick={()=>{setNote("");setEnabled(true)}}>Reintentar GPS</button>}
       <small>
         GPS de turno con la app visible. Se pausa al abrir otra app.
       </small>
@@ -403,7 +390,8 @@ function Shift({ session }: { session: Session }) {
   async function activateAlerts() {
     try {
       const key = process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY;
-      if (!key || !("PushManager" in window) || !("Notification" in window))
+      if(!key){inform("Falta configurar la clave web de avisos.");return;}
+      if (!("PushManager" in window) || !("Notification" in window))
         throw Error();
       if ((await Notification.requestPermission()) !== "granted") {
         inform("Permite notificaciones en los ajustes del dispositivo.");
@@ -420,7 +408,7 @@ function Shift({ session }: { session: Session }) {
         platform: "web",
         subscription: sub.toJSON(),
       });
-      inform("Avisos activados en este dispositivo.");
+      inform("Avisos activados en este dispositivo.");return true;
     } catch {
       inform(
         "No se pudieron activar los avisos. En iPhone abre la app desde la pantalla de inicio.",
@@ -598,13 +586,15 @@ function Shift({ session }: { session: Session }) {
   }, [sync, refresh]);
   const active =
     view?.assigned.find((j) => j.id === selected) ?? view?.assigned[0];
-  if (lab !== null && !active)
+  if (lab !== null && view && !view.driver.available && !active)
     return (
       <DriverLab
         key={lab}
         token={token}
         db={realtime}
         initial={lab}
+        activateAlerts={activateAlerts}
+        pushInfo={pushInfo}
         exit={() => enterLab(null)}
       />
     );
@@ -697,8 +687,8 @@ function Shift({ session }: { session: Session }) {
                 </button>
               </div>
               {tab === 3 && (
-                <button disabled={!!active} onClick={() => enterLab("")}>
-                  {active
+                <button disabled={!!active||view.driver.available} onClick={() => enterLab("")}>
+                  {view.driver.available?"Sal del turno para entrar a pruebas":active
                     ? "Termina tu entrega antes de probar"
                     : "Modo prueba · ingresar código"}
                 </button>

@@ -48,15 +48,63 @@ class _TetsuDeliveryState extends State<TetsuDelivery> {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: orange).copyWith(
           primary: orange,
-          onPrimary: Colors.black,
+          onPrimary: Colors.white,
           surface: const Color(0xfffffbf7),
           onSurface: ink,
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            minimumSize: const Size(48, 52),
+            minimumSize: const Size(48, 40),
+            iconSize: 18,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+        scaffoldBackgroundColor: const Color(0xfff6f7f9),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Color(0xffe8e9eb)),
+          ),
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          titleTextStyle: TextStyle(
+            color: ink,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        navigationBarTheme: const NavigationBarThemeData(
+          height: 68,
+          backgroundColor: Colors.white,
+          indicatorColor: Color(0xffffe1cf),
+          labelTextStyle: WidgetStatePropertyAll(
+            TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xffaf3906),
+            minimumSize: const Size(44, 38),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            iconSize: 18,
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+            side: const BorderSide(color: Color(0xffffceb5)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(13),
             ),
           ),
         ),

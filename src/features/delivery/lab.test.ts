@@ -45,3 +45,12 @@ it("acota el historial temporal", () => {
   expect(state.events.length).toBe(200);
   expect(state.events[0].text).toBe("249");
 });
+
+it("el administrador puede completar una entrega en ruta una sola vez",()=>{
+ const j=sample();
+ j.driver="a";j.stage="En camino";
+ expect(transition(j,"deliver",0,"b")).toBe(false);
+ expect(transition(j,"deliver",0,"admin")).toBe(true);
+ expect(j.stage).toBe("Entregado");
+ expect(transition(j,"deliver",1,"a")).toBe(false);
+});

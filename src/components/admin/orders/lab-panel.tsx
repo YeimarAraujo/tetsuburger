@@ -165,6 +165,7 @@ export function LabPanel({
                   {v.guest ? "Cliente ingresó" : "Esperando cliente"} ·{" "}
                   {drivers.length} domis inscritos
                 </p>
+                {drivers.length>0 && (v.positions.length ? <LabMap fleet={v.positions.filter(f=>v.drivers[f.driver]).map(f=>({...f,name:v.drivers[f.driver].name}))}/> : <p className="text-sm">Esperando señal GPS de los domiciliarios…</p>)}
                 {!drivers.length && (
                   <p className="text-sm text-muted-foreground">
                     Entra desde Perfil en la APK o la PWA para probar avisos,
@@ -339,6 +340,7 @@ export function LabPanel({
                                     Asignar a {d.name}
                                   </Button>
                                 ))}
+                              {j.stage==="En camino" && <Button size="sm" disabled={busy} onClick={()=>act("deliver",j)}>Marcar entregado</Button>}
                               {["Asignado", "Aceptado"].includes(j.stage) && (
                                 <Button
                                   size="sm"

@@ -1,3 +1,5 @@
+import 'package:delivery/features/deliveries/dispatch_ui.dart';
+import 'dart:async';
 import 'package:delivery/core/driver_api.dart';
 import 'package:delivery/features/deliveries/delivery.dart';
 import 'package:delivery/features/location/location_sharing.dart';
@@ -49,7 +51,45 @@ class _NoGps extends GeolocatorPlatform {
       LocationPermission.deniedForever;
 }
 
+class _Live extends _NoGps {
+  final fixes = StreamController<Position>();
+  int starts = 0;
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.whileInUse;
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    starts++;
+    return fixes.stream;
+  }
+}
+
 void main() {
+  test('Normaliza contactos locales sin aceptar teléfonos incompletos', () {
+    expect(testPhone('+57 300 123 4567'), '573001234567');
+    expect(testPhone('3001234567'), '573001234567');
+    expect(testPhone('123'), isNull);
+  });
+  test('Turno sin pedidos inicia un solo GPS y lo cancela al salir', () async {
+    final previous = GeolocatorPlatform.instance;
+    final live = _Live();
+    GeolocatorPlatform.instance = live;
+    final gps = LocationSharing(_Api());
+    try {
+      gps.reconcile(null, available: true);
+      gps.reconcile(null, available: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(live.starts, 1);
+      expect(live.fixes.hasListener, isTrue);
+      gps.reconcile(null);
+      await Future<void>.delayed(Duration.zero);
+      expect(live.fixes.hasListener, isFalse);
+    } finally {
+      gps.dispose();
+      GeolocatorPlatform.instance = previous;
+      await live.fixes.close();
+    }
+  });
   test('Solo confirma la recepción de asignaciones nuevas', () async {
     final api = _Api();
     final data = await api.dashboard();

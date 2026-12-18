@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../deliveries/dispatch_ui.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,8 +50,19 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
   bool labOpen = false;
   Future<void> openLab([String? code]) async {
     if (!mounted || labOpen) return;
-    if (gps.sharing || lastActive != null || pending != null) {
-      notice('Termina tu entrega y detén el GPS real antes de probar.');
+    if (code != null && ref.read(dashboardProvider).value == null) {
+      try {
+        await ref.read(dashboardProvider.future);
+      } catch (_) {
+        return;
+      }
+      if (!mounted || labOpen) return;
+    }
+    if (ref.read(dashboardProvider).value?.driver.available != false ||
+        gps.sharing ||
+        lastActive != null ||
+        pending != null) {
+      notice('Termina tu entrega y sal del turno real antes de probar.');
       return;
     }
     labOpen = true;
@@ -63,6 +75,10 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
       );
     } finally {
       labOpen = false;
+      if (mounted) {
+        setState(() => pushReady = push.deviceId != null);
+        signal();
+      }
     }
   }
 
@@ -81,19 +97,6 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     } catch (_) {
       await SystemSound.play(SystemSoundType.alert);
     }
-  }
-
-  Future<void> contactAction(String link) async {
-    final uri = Uri.tryParse(link);
-    if (uri == null ||
-        !(uri.scheme == 'tel' ||
-            (uri.scheme == 'https' && uri.host == 'wa.me'))) {
-      return;
-    }
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    notice('No se pudo abrir la aplicación de contacto.');
   }
 
   late final Timer poll;
@@ -266,7 +269,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
       final value = await push.start(requestPermission: ask);
       if (mounted) setState(() => pushReady = value);
       if (ask && !value) {
-        notice('Las notificaciones no están habilitadas en este dispositivo.');
+        notice(push.description);
       }
     } catch (_) {
       if (ask) notice('No se pudo activar el registro de notificaciones.');
@@ -329,7 +332,11 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             data.active;
         gps.reconcile(
           lastActive,
-          available: data.driver.available && data.driver.tracking,
+          available:
+              !labOpen &&
+              AppConfig.gpsEnabled &&
+              data.driver.available &&
+              data.driver.tracking,
         );
       }
     });
@@ -344,27 +351,10 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: page,
-        onDestinationSelected: (index) {
-          if (index == 1) ref.invalidate(historyProvider);
-          setState(() => page = index);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.delivery_dining_outlined),
-            label: 'Pedidos',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            label: 'Historial',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            label: 'Perfil',
-          ),
-        ],
-      ),
+      bottomNavigationBar: DispatchNav(page, (index) {
+        if (index == 1) ref.invalidate(historyProvider);
+        setState(() => page = index);
+      }),
       body: SafeArea(
         child: switch (page) {
           1 => const _History(),
@@ -462,7 +452,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                     Text(
                       data.driver.name,
                       style: const TextStyle(
-                        fontSize: 28,
+                        fontSize: 23,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -475,6 +465,15 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                             : 'Fuera de turno',
                         style: const TextStyle(color: Colors.white),
                       ),
+                      subtitle: data.driver.tracking && AppConfig.gpsEnabled
+                          ? const Text(
+                              'En turno compartes GPS incluso al salir de la app.',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            )
+                          : null,
                       value: data.driver.available,
                       onChanged:
                           busy ||
@@ -482,12 +481,12 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                                   !data.driver.available)
                           ? null
                           : (available) => action(() async {
-                              if (!available) await gps.stop();
                               await api.call(
                                 'PATCH',
                                 'availability',
                                 body: {'available': available},
                               );
+                              if (!available) await gps.stop();
                             }),
                     ),
                   ],
@@ -506,16 +505,30 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
               AppConfig.gpsEnabled)
             ListenableBuilder(
               listenable: gps,
-              builder: (context, _) => SwitchListTile(
-                title: Text(gps.status),
-                subtitle: const Text(
-                  "GPS de turno · también en segundo plano si el dispositivo lo permite",
+              builder: (context, _) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                leading: Icon(
+                  Icons.gps_fixed,
+                  color: gps.lastSent == null ? Colors.deepOrange : Colors.teal,
                 ),
-                value: gps.sharing,
-                onChanged: pending != null || busy
+                title: Text(gps.status),
+                trailing: gps.sharing || gps.starting
                     ? null
-                    : (value) =>
-                          action(() => value ? gps.start(active) : gps.stop()),
+                    : Wrap(
+                        children: [
+                          IconButton(
+                            tooltip: 'Reintentar GPS',
+                            onPressed: () => gps.start(active),
+                            icon: const Icon(Icons.refresh),
+                          ),
+                          IconButton(
+                            tooltip: 'Permisos',
+                            onPressed: Geolocator.openAppSettings,
+                            icon: const Icon(Icons.settings_outlined),
+                          ),
+                        ],
+                      ),
               ),
             ),
           if (deliveries.length > 1)
@@ -536,7 +549,11 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                 setState(() => selected = id);
                 gps.reconcile(
                   deliveries.firstWhere((o) => o.id == id),
-                  available: data.driver.available && data.driver.tracking,
+                  available:
+                      !labOpen &&
+                      AppConfig.gpsEnabled &&
+                      data.driver.available &&
+                      data.driver.tracking,
                 );
               },
             ),
@@ -602,8 +619,16 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
               icon: const Icon(Icons.check),
               label: const Text("Aceptar pedido"),
             ),
-          if (order.customerName != null) Text(order.customerName!),
-          if (order.address != null) Text(order.address!),
+          StopCard(
+            name: order.customerName ?? 'Cliente',
+            address: order.address ?? 'Dirección pendiente',
+            links: order.contact,
+            route: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => RouteScreen(order: order, api: api, gps: gps),
+              ),
+            ),
+          ),
           if (order.reference != null) Text(order.reference!),
           if (order.paymentMethod != null)
             Text('Pago · ${order.paymentMethod}'),
@@ -613,41 +638,6 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             ),
           if ((order.cash ?? 0) > 0)
             Text('Por recaudar · ${money(order.cash)}'),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        RouteScreen(order: order, api: api, gps: gps),
-                  ),
-                ),
-                icon: const Icon(Icons.map_outlined),
-                label: const Text('Ver ruta'),
-              ),
-              if (order.contact case final c?) ...[
-                OutlinedButton.icon(
-                  onPressed: () => contactAction(c['tel']!),
-                  icon: const Icon(Icons.call_outlined),
-                  label: const Text('Llamar'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => contactAction(c['message']!),
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text('WhatsApp'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => contactAction(c['location']!),
-                  icon: const Icon(Icons.share_location),
-                  label: const Text('Pedir ubicación'),
-                ),
-              ] else
-                const Text("Teléfono inválido o ausente. Consulta al negocio."),
-            ],
-          ),
           const SizedBox(height: 12),
           if (order.accepted)
             FilledButton(
@@ -707,16 +697,17 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
       if (driver != null)
         Text(driver.available ? 'Disponible' : 'Fuera de turno'),
       const SizedBox(height: 20),
-      if (AppConfig.pushConfigured)
-        OutlinedButton.icon(
-          onPressed: pushReady ? null : () => enablePush(ask: true),
-          icon: const Icon(Icons.notifications_outlined),
-          label: Text(
-            pushReady ? 'Notificaciones activadas' : 'Activar notificaciones',
-          ),
+      OutlinedButton.icon(
+        onPressed: pushReady ? null : () => enablePush(ask: true),
+        icon: const Icon(Icons.notifications_outlined),
+        label: Text(
+          pushReady ? 'Notificaciones activadas' : 'Activar notificaciones',
         ),
+      ),
       if (AppConfig.gpsEnabled)
-        const Text('Puedes compartir la ubicación desde un pedido asignado.'),
+        const Text(
+          'El GPS se activa durante el turno y se detiene al salir de servicio.',
+        ),
       const SizedBox(height: 16),
       const Text(
         'Para cambios de cuenta, contacta al administrador de Tetsu Burger.',

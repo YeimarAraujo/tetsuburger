@@ -21,13 +21,33 @@ class LocationSharing extends ChangeNotifier {
 
   bool get sharing => _subscription != null;
 
+  bool _attempted = false;
+  bool starting = false;
   Future<void> start(Delivery? delivery) async {
-    await stop();
+    if (_disposed || starting || sharing) return;
+    _attempted = true;
+    starting = true;
+    _delivery = delivery;
+    final epoch = ++_generation;
+    try {
+      await _start();
+    } catch (_) {
+      if (epoch == _generation) _update('GPS no disponible. Reintenta.');
+    } finally {
+      if (epoch == _generation) {
+        starting = false;
+        _update(status);
+      }
+    }
+  }
+
+  Future<void> _start() async {
     final generation = _generation;
     if (!await Geolocator.isLocationServiceEnabled()) {
       return _update('Activa la ubicación en el dispositivo.');
     }
     var permission = await Geolocator.checkPermission();
+    if (_disposed || generation != _generation) return;
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
@@ -39,7 +59,6 @@ class LocationSharing extends ChangeNotifier {
         'Permite el acceso a tu ubicación en los ajustes del teléfono.',
       );
     }
-    _delivery = delivery;
     _subscription =
         Geolocator.getPositionStream(
           locationSettings: defaultTargetPlatform == TargetPlatform.iOS
@@ -76,7 +95,11 @@ class LocationSharing extends ChangeNotifier {
       unawaited(stop());
       return;
     }
-    if (!sharing) return;
+    if (!sharing) {
+      if (starting) _delivery = active;
+      if (!_attempted) unawaited(start(active));
+      return;
+    }
     if (active?.id != _delivery?.id || active?.version != _delivery?.version) {
       _generation++;
       _delivery = active;
@@ -118,7 +141,7 @@ class LocationSharing extends ChangeNotifier {
     }
     _sending = true;
     try {
-      await api.call(
+      final result = await api.call(
         'POST',
         'deliveries/${delivery?.id ?? "shift"}/location',
         body: {
@@ -132,6 +155,9 @@ class LocationSharing extends ChangeNotifier {
         },
       );
       if (generation != _generation) return;
+      if (result is Map && result['recorded'] == false) {
+        return _update('Esperando una posición precisa');
+      }
       position = fix;
       lastSent = DateTime.now();
       _update('Ubicación compartida');
@@ -142,12 +168,13 @@ class LocationSharing extends ChangeNotifier {
       } else if (error.status == 409) {
         try {
           final data = await api.dashboard();
+          if (generation != _generation) return;
           reconcile(
             data.active,
             available: data.driver.available && data.driver.tracking,
           );
         } catch (_) {
-          await stop('Turno sin verificar. Activa de nuevo el GPS.');
+          if (generation == _generation) _update('Reconectando GPS…');
         }
       } else {
         _update('Ubicación pendiente de confirmar');
@@ -158,6 +185,8 @@ class LocationSharing extends ChangeNotifier {
   }
 
   Future<void> stop([String message = 'Ubicación sin compartir']) async {
+    _attempted = false;
+    starting = false;
     _generation++;
     _delivery = null;
     position = null;

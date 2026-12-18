@@ -52,6 +52,7 @@ const schema = z.object({
   invitation: z.uuid().optional(),
   target: z.uuid().optional(),
   device: z.uuid().optional(),
+  pushStatus: z.enum(["pending", "denied", "registration-error", "missing-config", "registered"]).optional(),
   job: z.uuid().optional(),
   rev: z.number().int().optional(),
   notice: z.uuid().optional(),
@@ -185,6 +186,7 @@ export const POST = driverRoute(async (request) => {
         uid: ctx.userId,
         device: b.device,
         alerts: !!b.device,
+        pushStatus: b.device ? "registered" : b.pushStatus,
         joined: new Date().toISOString(),
       };
       logLab(state, who + " · conectado");
@@ -308,7 +310,13 @@ export const POST = driverRoute(async (request) => {
       const d = state.drivers[alert];
       const status = d.device
         ? await sendLabAlert(alert, d.device, row.code, notice)
-        : "Sin permiso o dispositivo de avisos";
+        : d.pushStatus === "missing-config"
+          ? "Permiso concedido · Falta configurar Firebase en la APK"
+          : d.pushStatus === "denied"
+            ? "Avisos desactivados en el dispositivo"
+            : d.pushStatus === "registration-error"
+              ? "Error al registrar el teléfono · Reintenta desde la app"
+              : "Activa los avisos en el teléfono de prueba";
       for (let n = 0; n < 4; n++) {
         const fresh = await db
           .from("dispatch_labs")

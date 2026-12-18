@@ -1,3 +1,4 @@
+import '../deliveries/dispatch_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -223,77 +224,97 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
                           Text('Recogida · $pickup'),
                         const SizedBox(height: 12),
                         SizedBox(
-                          height: 300,
-                          child: FlutterMap(
-                            key: ValueKey(details!.receivedAt),
-                            options: MapOptions(
-                              initialCenter: details.destination!,
-                              initialZoom: 16,
-                              initialCameraFit: points.length < 2
-                                  ? null
-                                  : CameraFit.coordinates(
-                                      coordinates: [
-                                        ...points,
-                                        details.destination!,
-                                      ],
-                                      padding: const EdgeInsets.all(28),
-                                    ),
-                            ),
-                            children: [
-                              TileLayer(
-                                urlTemplate:
-                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                userAgentPackageName:
-                                    'com.tetsuburger.delivery',
+                          height: MediaQuery.sizeOf(context).height * .47,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(22),
+                            child: FlutterMap(
+                              key: ValueKey(details!.receivedAt),
+                              options: MapOptions(
+                                initialCenter: details.destination!,
+                                initialZoom: 16,
+                                initialCameraFit: points.length < 2
+                                    ? null
+                                    : CameraFit.coordinates(
+                                        coordinates: [
+                                          ...points,
+                                          details.destination!,
+                                        ],
+                                        padding: const EdgeInsets.all(28),
+                                      ),
                               ),
-                              if (points.length > 1)
-                                PolylineLayer(
-                                  polylines: [
-                                    Polyline(
-                                      points: points,
-                                      color: Colors.blue,
-                                      strokeWidth: 5,
+                              children: [
+                                TileLayer(
+                                  urlTemplate:
+                                      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                  userAgentPackageName:
+                                      'com.tetsuburger.delivery',
+                                ),
+                                if (points.length > 1)
+                                  PolylineLayer(
+                                    polylines: [
+                                      Polyline(
+                                        points: points,
+                                        color: const Color(0xff365cff),
+                                        strokeWidth: 5,
+                                      ),
+                                    ],
+                                  ),
+                                MarkerLayer(
+                                  markers: [
+                                    if (widget.gps.position case final p?)
+                                      Marker(
+                                        point: LatLng(p.latitude, p.longitude),
+                                        child: const CircleAvatar(
+                                          backgroundColor: Colors.white,
+                                          child: Icon(
+                                            Icons.navigation,
+                                            color: Colors.blue,
+                                          ),
+                                        ),
+                                      ),
+                                    if (points.isNotEmpty)
+                                      Marker(
+                                        point: points.first,
+                                        child: const Icon(
+                                          Icons.my_location,
+                                          color: Colors.blue,
+                                        ),
+                                      ),
+                                    Marker(
+                                      point: details.destination!,
+                                      alignment: Alignment.topCenter,
+                                      width: 40,
+                                      height: 40,
+                                      child: const Icon(
+                                        Icons.location_on,
+                                        color: Colors.deepOrange,
+                                        size: 40,
+                                      ),
                                     ),
                                   ],
                                 ),
-                              MarkerLayer(
-                                markers: [
-                                  if (points.isNotEmpty)
-                                    Marker(
-                                      point: points.first,
-                                      child: const Icon(
-                                        Icons.my_location,
-                                        color: Colors.blue,
+                                RichAttributionWidget(
+                                  attributions: [
+                                    TextSourceAttribution(
+                                      'OpenStreetMap contributors',
+                                      onTap: () => _open(
+                                        Uri.parse(
+                                          'https://www.openstreetmap.org/copyright',
+                                        ),
                                       ),
                                     ),
-                                  Marker(
-                                    point: details.destination!,
-                                    alignment: Alignment.topCenter,
-                                    width: 40,
-                                    height: 40,
-                                    child: const Icon(
-                                      Icons.location_on,
-                                      color: Colors.deepOrange,
-                                      size: 40,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              RichAttributionWidget(
-                                attributions: [
-                                  TextSourceAttribution(
-                                    'OpenStreetMap contributors',
-                                    onTap: () => _open(
-                                      Uri.parse(
-                                        'https://www.openstreetmap.org/copyright',
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
+                        if (customer)
+                          StopCard(
+                            name: widget.order.customerName ?? 'Cliente',
+                            address: widget.order.address ?? '',
+                            links: widget.order.contact,
+                          ),
                         Text(
                           'Ruta · ${details.provider ?? "Solo se comparten coordenadas al calcular"}',
                         ),

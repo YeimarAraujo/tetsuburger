@@ -346,6 +346,7 @@ export function Fleet({ admin }: { admin: boolean }) {
         p.remove();
         stops.current.delete(id);
       }
+    let newDriver=false;
     for (const f of data.locations) {
       const d = data.drivers.find((x) => x.id === f.courier_id);
       if (!d?.available || now - Date.parse(f.captured_at) > 900000) continue;
@@ -371,6 +372,7 @@ export function Fleet({ admin }: { admin: boolean }) {
           iconSize: [32, 32],
         });
         if (!entry) {
+          newDriver=true;
           const pin = L.marker(xy(f), { icon })
             .addTo(m)
             .on("click", () => {
@@ -413,7 +415,7 @@ export function Fleet({ admin }: { admin: boolean }) {
         e.pin.remove();
         markers.current.delete(id);
       }
-    if (!fitted.current && (keep.size || destinations.size)) {
+    if ((newDriver&&!follow&&!selected)||(!fitted.current && (keep.size || destinations.size))) {
       fitted.current = true;
       all();
     }

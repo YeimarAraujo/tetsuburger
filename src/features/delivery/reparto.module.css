@@ -58,6 +58,11 @@
   background: white;
 }
 .shell :is(button, a) {
+  min-height:44px;
+  font-size:13px;
+  padding:10px 12px;
+  margin:6px 0;
+  transition:transform .15s ease,background-color .2s;
   cursor: pointer;
   text-align: center;
   font-weight: 650;
@@ -147,3 +152,5 @@
     display: none;
   }
 }
+
+.shell button:active:not(:disabled){transform:scale(.97)}
