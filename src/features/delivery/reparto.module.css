@@ -136,6 +136,8 @@
 .shell section[hidden] {
   display: none;
 }
+.contacts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.shell .contacts a{display:grid;justify-items:center;align-content:center;gap:5px;padding:12px 3px;font-size:12px;color:#17613d}
 .install {
   color: #47544d;
   padding: 0 10px;

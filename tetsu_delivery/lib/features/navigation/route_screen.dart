@@ -140,7 +140,9 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
   @override
   Widget build(BuildContext context) {
     final dashboard = ref.watch(dashboardProvider);
-    final assigned = dashboard.value?.active;
+    final assigned = dashboard.value?.assigned
+        .where((a) => a.id == widget.order.id)
+        .firstOrNull;
     final failure = dashboard.error;
     if ((dashboard.hasValue &&
             (assigned?.id != widget.order.id ||

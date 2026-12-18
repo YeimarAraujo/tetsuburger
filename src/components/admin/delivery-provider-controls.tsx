@@ -7,8 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { setDeliveryProvider } from "@/features/delivery/provider-settings";
 
 const providers = [
-  { key: "delivery_live_tracking_enabled", label: "Ubicación durante el reparto" },
-  { key: "delivery_push_enabled", label: "Avisos en Android" },
+  { key: "delivery_live_tracking_enabled", label: "GPS durante el turno" },
+  { key: "delivery_push_enabled", label: "Avisos de pedidos · Android y web" },
 ] as const;
 
 type ProviderKey = typeof providers[number]["key"];

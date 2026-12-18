@@ -16,7 +16,10 @@ function Line({ label, amount }: { label: string; amount: number }) {
 
 export function LiquidityPanel({ flow, result: operating }: { flow: Liquidity; result: OperatingResult }) {
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid min-w-0 gap-4">
+      <div className="max-w-sm">
+        <ReservePanel flow={flow} compact />
+      </div>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center justify-between gap-2">Flujo de efectivo del período <ContextHelp label="Movimientos incluidos" explanation={"Entradas de " + money(flow.incoming) + " menos salidas de " + money(flow.outgoing) + " = " + money(flow.change) + ". Se excluyen traslados compensados."}>Es el cambio en el dinero de caja y bancos durante el período, según la fecha de cada movimiento.</ContextHelp></CardTitle>
@@ -58,7 +61,7 @@ export function LiquidityPanel({ flow, result: operating }: { flow: Liquidity; r
           </details>
         </CardContent>
       </Card>
-      <ReservePanel flow={flow} compact/>
+
     </div>
   );
 }

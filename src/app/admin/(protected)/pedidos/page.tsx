@@ -40,7 +40,7 @@ export default async function OrdersPage({
   const [orders, settings, productsRes, addonsRes, productAddonsRes, me, historyRes, dispatchFlags] = await Promise.all([
     supabase
       .from("orders")
-      .select("*, items:order_items(*, order_item_addons(*))")
+      .select("*,delivery_assignments(status,received_at,accepted_at,departed_at,handed_at), items:order_items(*, order_item_addons(*))")
       .in("status", [
         "PENDIENTE",
         "CONFIRMADO",
@@ -129,12 +129,14 @@ export default async function OrdersPage({
         title="Pedidos"
         description="Gestiona los pedidos en vivo y consulta el historial por día"
       >
+        <div className="flex flex-wrap gap-2">
+        <Button asChild variant="outline"><Link prefetch={false} href="/admin/pedidos/nuevo?modo=prueba">Modo prueba</Link></Button>
         <Button asChild>
           <Link href="/admin/pedidos/nuevo">
             <Plus className="size-4" />
             Pedido manual
           </Link>
-        </Button>
+        </Button></div>
       </PageHeader>
 
       <OrdersTabs

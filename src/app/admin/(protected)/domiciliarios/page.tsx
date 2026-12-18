@@ -7,10 +7,10 @@ import { CourierSettlementCard } from "@/components/admin/courier-settlements";
 import { DeliveryProviderControls } from "@/components/admin/delivery-provider-controls";
 import { DeliveryPricingPanel } from "@/components/admin/delivery-pricing-panel";
 import { DeliveryTrackingRefresh } from "@/components/admin/delivery-tracking-refresh";
-import { DeliveryLiveLocation } from "@/components/admin/orders/delivery-live-location";
+import {Fleet} from "@/components/admin/fleet";
 import { PageHeader } from "@/components/admin/page-header";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { checkStaff } from "@/features/auth/guard";
 import { listCourierSettlements, listPendingDeliveryCounts } from "@/features/couriers/queries";
@@ -27,7 +27,7 @@ export default async function CouriersPage() {
   const [staff, couriers, orders, { settlements, unavailable }, pendingCounts, dispatchFlags] = await Promise.all([
     checkStaff(),
     supabase.from("couriers").select("*").order("name"),
-    supabase.from("orders").select("id, order_number, status, courier_id, courier_external")
+    supabase.from("orders").select("id, order_number, status, courier_id, courier_external, driver_handoff_at")
       .eq("delivery_type", "DOMICILIO")
       .in("status", ["LISTO", "EN_CAMINO"])
       .or("courier_id.not.is.null,courier_external.eq.true").order("order_number", { ascending: false }),
@@ -42,12 +42,8 @@ export default async function CouriersPage() {
     ? flags.get("delivery_module_enabled") === true && flags.get("delivery_driver_app_enabled") === true
     : undefined;
   const trackingEnabled = flags.get("delivery_module_enabled") === true && flags.get("delivery_live_tracking_enabled") === true;
-  const onTheWay = (orders.data ?? []).filter((order) => order.status === "EN_CAMINO");
+  const onTheWay = (orders.data ?? []).filter((order) => order.status === "EN_CAMINO"&&!order.driver_handoff_at);
   const waiting = (orders.data ?? []).filter((order) => order.status === "LISTO");
-  const trackedOrderIds = onTheWay.filter((order) => order.courier_id).map((order) => order.id);
-  const tracking = trackingEnabled && trackedOrderIds.length ? await supabase.from("delivery_assignments")
-    .select("id,order_id").eq("status", "ASSIGNED").in("order_id", trackedOrderIds) : null;
-  const trackingByOrder = new Map(tracking?.data?.map((job) => [job.order_id, job.id]));
   if (couriers.error) {
     console.error("No se pudo consultar el directorio de domiciliarios", couriers.error.code);
   }
@@ -124,30 +120,8 @@ export default async function CouriersPage() {
                   <Button variant="outline" size="sm" asChild><Link href="/admin/pedidos">Abrir tablero</Link></Button>
                 </div>
               </div>
-              {tracking?.error && <p role="alert" className="px-4 pt-3 text-muted-foreground">No se pudo cargar el GPS de los pedidos.</p>}
-              {!orders.error && !onTheWay.length && !waiting.length && <div className="grid justify-items-center gap-2 px-4 py-10 text-center">
-                <Truck className="size-7 text-muted-foreground" aria-hidden />
-                <p className="font-medium">No hay pedidos asignados en reparto</p>
-                <p className="text-muted-foreground">Los pedidos listos con domiciliario y los que ya salieron aparecen aquí.</p>
-              </div>}
-              <ul className="grid gap-3 p-4 empty:hidden sm:p-5 lg:grid-cols-2">
-                {[...onTheWay, ...waiting].map((order) => {
-                  const assignmentId = trackingByOrder.get(order.id);
-                  const courier = team.find((row) => row.id === order.courier_id);
-                  return (
-                    <li key={order.id} className="min-w-0 space-y-3 rounded-xl border p-3">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <p className="font-semibold">Pedido #{order.order_number}</p>
-                          <p className="text-muted-foreground">{courier?.name ?? (order.courier_external ? "Servicio externo" : "Domiciliario")}</p>
-                        </div>
-                        <Badge variant={order.status === "EN_CAMINO" ? "secondary" : "outline"}>{order.status === "EN_CAMINO" ? "En camino" : "Por salir"}</Badge>
-                      </div>
-                      {assignmentId && <DeliveryLiveLocation key={assignmentId} assignmentId={assignmentId} />}
-                    </li>
-                  );
-                })}
-              </ul>
+              <Fleet admin={!!staff.isAdmin}/>
+              {[...waiting,...onTheWay].filter(o=>o.courier_external).map(o=><p key={o.id} className="p-3 text-sm">#{o.order_number} · Externo · {o.status==="LISTO"?"Por salir":"En camino"} · Seguimiento manual</p>)}
             </section>
           </TabsContent>
           <TabsContent value="liquidaciones" className="space-y-4">

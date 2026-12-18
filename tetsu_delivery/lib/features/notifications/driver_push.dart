@@ -8,14 +8,27 @@ import '../../core/driver_api.dart';
 
 class DriverPush {
   DriverPush(this.api, this.onUpdate);
+  String? get deviceId => _deviceId;
+  void Function(String, String, bool)? onLab;
+  void dispatch(RemoteMessage m, bool open) {
+    final code = m.data['lab'];
+    if (code is String) {
+      onLab?.call(code, m.data['event_id'] as String, open);
+      return;
+    }
+    onUpdate(m.data['delivery_id'], open);
+  }
+
   final DriverApi api;
-  final void Function() onUpdate;
+  final void Function(String?, bool) onUpdate;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   String? _deviceId;
   bool _disposed = false;
   Future<void>? _tokenRegistration;
 
-  static Future<void> initialize() async {
+  static Future<void>? _startup;
+  static Future<void> initialize() => _startup ??= _initialize();
+  static Future<void> _initialize() async {
     if (!AppConfig.pushConfigured) return;
     await Firebase.initializeApp(
       options: const FirebaseOptions(
@@ -28,6 +41,8 @@ class DriverPush {
   }
 
   Future<bool> start({bool requestPermission = false}) async {
+    if (!AppConfig.pushConfigured || _disposed) return false;
+    await initialize();
     if (_disposed || Firebase.apps.isEmpty) return false;
     final messaging = FirebaseMessaging.instance;
     final settings = requestPermission
@@ -42,13 +57,16 @@ class DriverPush {
     }
     if (_subscriptions.isEmpty) {
       _subscriptions.addAll([
-        FirebaseMessaging.onMessage.listen((_) => onUpdate()),
-        FirebaseMessaging.onMessageOpenedApp.listen((_) => onUpdate()),
+        FirebaseMessaging.onMessage.listen((m) => dispatch(m, false)),
+        FirebaseMessaging.onMessageOpenedApp.listen((m) => dispatch(m, true)),
         messaging.onTokenRefresh.listen(
           (token) => unawaited(_registerSafely(token)),
         ),
       ]);
-      if (await messaging.getInitialMessage() != null && !_disposed) onUpdate();
+      final initial = await messaging.getInitialMessage();
+      if (initial != null && !_disposed) {
+        dispatch(initial, true);
+      }
     }
     final token = await messaging.getToken();
     if (token != null && !_disposed) await _register(token);
@@ -59,7 +77,7 @@ class DriverPush {
     try {
       await _register(token);
     } catch (_) {
-      if (!_disposed) onUpdate();
+      if (!_disposed) onUpdate(null, false);
     }
   }
 

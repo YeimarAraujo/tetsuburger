@@ -1,5 +1,6 @@
 "use server";
 
+import {wakeDispatcher} from "@/features/delivery/dispatch-push";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { checkStaff } from "@/features/auth/guard";
@@ -17,6 +18,7 @@ export async function setDeliveryOffer(input: unknown) {
     p_order: parsed.data.order, p_open: parsed.data.open,
   });
   if (error) return { error: "Verifica que el pedido esté listo, sin asignar y con tarifa confirmada." };
+  wakeDispatcher();
   revalidatePath("/admin/pedidos");
   return {};
 }
@@ -156,6 +158,7 @@ export async function assignCourier(input: unknown) {
     ? await db.rpc("assign_external_delivery", { p_order: order, p_provider: provider, p_cost: externalCost, p_actor: staff.userId })
     : await db.rpc("assign_courier", { p_order: order, p_courier: courier, p_external: false, p_actor: staff.userId });
   if (error) return { error: error.code === "P0001" ? error.message : "No se pudo asignar el domiciliario." };
+  wakeDispatcher();
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin/domiciliarios");
   return {};

@@ -1,13 +1,23 @@
+import { DriverLab } from "@/components/driver-lab";
+import { requestLab } from "@/features/delivery/use-lab";
 import { StreetMap } from "@/components/street-map";
 import type { DeliveryPoint } from "@/components/delivery-point-map";
-import { Bike, Route, History as Clock, UserRound } from "lucide-react";
+import {
+  Phone,
+  MessageCircle,
+  MapPin,
+  Bike,
+  Route,
+  History as Clock,
+  UserRound,
+} from "lucide-react";
 import Head from "next/head";
 import Image from "next/image";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { createClient, type Session } from "@supabase/supabase-js";
 import styles from "@/features/delivery/reparto.module.css";
 
-const auth = createClient(
+const realtime = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
   {
@@ -22,10 +32,20 @@ const auth = createClient(
     },
     auth: { storageKey: "tetsu-reparto", detectSessionInUrl: false },
   },
-).auth;
+);
+const auth = realtime.auth;
 
-type Driver = { name: string; available: boolean; dispatch_enabled: boolean };
+type Driver = {
+  tracking: boolean;
+  name: string;
+  available: boolean;
+  dispatch_enabled: boolean;
+};
 type Job = {
+  contact?: { tel: string; message: string; location: string };
+  received_at?: string;
+  accepted_at?: string;
+  duration_seconds?: number;
   id: string;
   version: number;
   order_number: number;
@@ -71,6 +91,7 @@ function Tracking({ job, token }: { job: Job; token: string }) {
   const [note, setNote] = useState("");
   useEffect(() => {
     if (!enabled) return;
+    let last = 0;
     let live = true,
       sending = false;
     const fail = (message: string) => {
@@ -86,7 +107,16 @@ function Tracking({ job, token }: { job: Job; token: string }) {
         async ({ coords, timestamp }) => {
           try {
             if (!live || document.hidden) return;
-            if (coords.accuracy > 200) {
+            if (
+              timestamp - last <
+              (job.id === "shift"
+                ? 30000
+                : coords.speed !== null && coords.speed < 1
+                  ? 15000
+                  : 950)
+            )
+              return;
+            if (coords.accuracy > 65) {
               setNote("Buscando mejor precisión…");
               return;
             }
@@ -97,10 +127,21 @@ function Tracking({ job, token }: { job: Job; token: string }) {
                 latitude: coords.latitude,
                 longitude: coords.longitude,
                 accuracy: coords.accuracy,
+                speed:
+                  coords.speed !== null && coords.speed >= 0
+                    ? coords.speed
+                    : undefined,
+                heading:
+                  coords.heading !== null &&
+                  coords.heading >= 0 &&
+                  coords.heading < 360
+                    ? coords.heading
+                    : undefined,
                 capturedAt: new Date(timestamp).toISOString(),
                 version: job.version,
               },
             );
+            if (result.recorded) last = timestamp;
             if (live)
               setNote(
                 result.recorded
@@ -108,11 +149,10 @@ function Tracking({ job, token }: { job: Job; token: string }) {
                   : "Ubicación sin confirmar",
               );
           } catch (e) {
-            fail(
-              e instanceof Error
-                ? e.message
-                : "No se pudo enviar la ubicación.",
-            );
+            if (live)
+              setNote(
+                e instanceof Error ? e.message : "Sin red · Reintentando",
+              );
           } finally {
             sending = false;
           }
@@ -122,7 +162,7 @@ function Tracking({ job, token }: { job: Job; token: string }) {
       );
     }
     locate();
-    const timer = setInterval(locate, 15000);
+    const timer = setInterval(locate, job.id === "shift" ? 30000 : 1000);
     return () => {
       live = false;
       clearInterval(timer);
@@ -133,6 +173,11 @@ function Tracking({ job, token }: { job: Job; token: string }) {
       <button
         onClick={() => {
           setNote("");
+          if (enabled)
+            void fetch("/api/v1/driver/deliveries/shift/location", {
+              method: "DELETE",
+              headers: { Authorization: "Bearer " + token },
+            }).catch(() => {});
           if (navigator.geolocation) setEnabled(!enabled);
           else setNote("GPS no disponible");
         }}
@@ -140,7 +185,7 @@ function Tracking({ job, token }: { job: Job; token: string }) {
         {enabled ? "Detener ubicación" : "Compartir ubicación con el negocio"}
       </button>
       <small>
-        Solo durante esta entrega con la app visible. Al abrir Mapas se pausa.
+        GPS de turno con la app visible. Se pausa al abrir otra app.
       </small>
       <small role="status">{note}</small>
     </>
@@ -326,7 +371,9 @@ function History({ token }: { token: string }) {
                     dateStyle: "medium",
                     timeStyle: "short",
                   })}{" "}
-                · {j.payment_method}
+                · {j.payment_method}{" "}
+                {j.duration_seconds != null &&
+                  " · " + Math.ceil(j.duration_seconds / 60) + " min en ruta"}
               </small>
               {money(j.rate)} ·{" "}
               {j.pending_cash ? "Pendiente de caja" : "Entregado"}
@@ -341,34 +388,139 @@ function History({ token }: { token: string }) {
 
 function Shift({ session }: { session: Session }) {
   const token = session.access_token;
+  const [lab, enterLab] = useState<string | null>(null);
   const [view, setView] = useState<{
     driver: Driver;
-    active: Job | null;
+    assigned: Job[];
     jobs: Job[];
   }>();
   const [tab, setTab] = useState(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selected, select] = useState("");
+  const [connected, online] = useState(false);
+  const [pushInfo, inform] = useState("");
+  async function activateAlerts() {
+    try {
+      const key = process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY;
+      if (!key || !("PushManager" in window) || !("Notification" in window))
+        throw Error();
+      if ((await Notification.requestPermission()) !== "granted") {
+        inform("Permite notificaciones en los ajustes del dispositivo.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const sub =
+        (await reg.pushManager.getSubscription()) ??
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        }));
+      await api(token, "devices", {
+        platform: "web",
+        subscription: sub.toJSON(),
+      });
+      inform("Avisos activados en este dispositivo.");
+    } catch {
+      inform(
+        "No se pudieron activar los avisos. En iPhone abre la app desde la pantalla de inicio.",
+      );
+    }
+  }
+  const seen = useRef(new Set<string>());
+  const [sync, resync] = useState(0);
+  const target = useRef("");
+  useEffect(() => {
+    function go(id: string) {
+      target.current = id;
+      select(id);
+      setTab(id ? 1 : 0);
+      if (id) seen.current.add(id);
+      resync((v) => v + 1);
+    }
+    function handleLab(code: string, notice: string, open: boolean) {
+      void auth
+        .getSession()
+        .then(({ data }) =>
+          requestLab(
+            { role: "driver", action: "ack", code, notice },
+            data.session?.access_token,
+          ),
+        )
+        .catch(() => {});
+      if (open) enterLab(code);
+    }
+    const id = location.hash.slice(1);
+    const match = /^lab-(\d{6})-([a-f0-9-]{36})$/.exec(id);
+    if (match) {
+      history.replaceState(null, "", "/reparto");
+      handleLab(match[1], match[2], true);
+    }
+    if (/^[a-f0-9-]{36}$/.test(id)) {
+      history.replaceState(null, "", "/reparto");
+      go(id);
+    }
+    function receive(e: MessageEvent) {
+      if (e.data?.lab) {
+        handleLab(e.data.lab, e.data.notice, !!e.data.open);
+        return;
+      }
+      if (typeof e.data?.delivery === "string") go(e.data.delivery);
+      else resync((v) => v + 1);
+    }
+    navigator.serviceWorker?.addEventListener("message", receive);
+    return () =>
+      navigator.serviceWorker?.removeEventListener("message", receive);
+  }, []);
+  const audio = useRef<HTMLAudioElement | null>(null);
+
   const running = useRef(false);
+  const dirty = useRef(false);
+
   const refresh = useCallback(
     async (action?: string, body?: object) => {
-      if (running.current) return;
+      if (running.current) {
+        dirty.current = true;
+        return;
+      }
       running.current = true;
       setBusy(true);
       try {
         if (action) await api(token, action, body);
-        const driver = await api<Driver>(token, "me");
-        const active = await api<Job | null>(token, "active-delivery");
-        const jobs =
-          active || !driver.available || !driver.dispatch_enabled
-            ? []
-            : await api<Job[]>(token, "offers");
-        setView({ driver, active, jobs });
+        const { driver, assigned, offers } = await api<{
+          driver: Driver;
+          assigned: Job[];
+          offers: Job[];
+        }>(token, "shift", {});
+        setView({ driver, assigned, jobs: offers });
+        const incoming = assigned.filter(
+          (j) => !j.received_at && !j.accepted_at,
+        );
+        const fresh = [...incoming, ...offers].filter(
+          (j) => !seen.current.has(j.id),
+        );
+        if (fresh.length) {
+          for (const j of fresh) seen.current.add(j.id);
+          if (incoming.length && !target.current) {
+            select(incoming[0].id);
+            setTab(1);
+          }
+          if (!document.hidden) void audio.current?.play().catch(() => {});
+        }
+        if (target.current) {
+          if (!assigned.some((j) => j.id === target.current)) setTab(0);
+          target.current = "";
+        }
+        if (incoming.length)
+          void api(token, "received", { ids: incoming.map((j) => j.id) }).catch(
+            () => {},
+          );
+        if (action?.endsWith("/accept")) select(action.split("/")[1]);
         setMessage("");
         if (action?.endsWith("/accept")) setTab(1);
         if (action?.endsWith("/complete")) setTab(2);
       } catch (e) {
-        setView(undefined);
+        if (action || !(e instanceof TypeError)) setView(undefined);
 
         setMessage(
           (action ? "Actualiza el turno para comprobar el cambio. " : "") +
@@ -378,6 +530,10 @@ function Shift({ session }: { session: Session }) {
         );
       } finally {
         running.current = false;
+        if (dirty.current) {
+          dirty.current = false;
+          resync((n) => n + 1);
+        }
         setBusy(false);
       }
     },
@@ -387,16 +543,71 @@ function Shift({ session }: { session: Session }) {
     const update = () => {
       if (!document.hidden) void refresh();
     };
+    const channel = realtime
+      .channel("shift-" + session.user.id)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "delivery_signals",
+          filter: "user_id=eq." + session.user.id,
+        },
+        update,
+      )
+      .subscribe((status) => {
+        online(status === "SUBSCRIBED");
+        if (status === "SUBSCRIBED") update();
+      });
+    audio.current = new Audio("/tetsu_dispatch.wav");
+    const unlock = () => {
+      const player = audio.current;
+      if (!player || !player.paused) return;
+      player.muted = true;
+      void player
+        .play()
+        .then(() => {
+          player.pause();
+          player.currentTime = 0;
+        })
+        .catch(() => {})
+        .finally(() => {
+          player.muted = false;
+        });
+    };
+    document.addEventListener("click", unlock, { once: true });
+    window.addEventListener("online", update);
     const timer = setInterval(update, 20000);
     const start = setTimeout(update, 0);
     document.addEventListener("visibilitychange", update);
     return () => {
       clearInterval(timer);
       clearTimeout(start);
+      document.removeEventListener("click", unlock);
+      window.removeEventListener("online", update);
+      void realtime.removeChannel(channel);
+      audio.current?.pause();
       document.removeEventListener("visibilitychange", update);
     };
-  }, [refresh]);
-  const active = view?.active;
+  }, [refresh, session.user.id]);
+  useEffect(() => {
+    if (sync) {
+      const t = setTimeout(() => void refresh(), 100);
+      return () => clearTimeout(t);
+    }
+  }, [sync, refresh]);
+  const active =
+    view?.assigned.find((j) => j.id === selected) ?? view?.assigned[0];
+  if (lab !== null && !active)
+    return (
+      <DriverLab
+        key={lab}
+        token={token}
+        db={realtime}
+        initial={lab}
+        exit={() => enterLab(null)}
+      />
+    );
   return (
     <>
       <nav className={styles.tabs} aria-label="Reparto">
@@ -427,6 +638,36 @@ function Shift({ session }: { session: Session }) {
       {!view && !message && <section>Consultando turno…</section>}
       {view && (
         <>
+          <section style={{ padding: 12 }}>
+            <small>
+              {connected
+                ? "● En vivo"
+                : "Reconectando · actualización periódica"}
+            </small>
+            {view.driver.available && view.driver.tracking && (
+              <Tracking
+                job={active ?? ({ id: "shift", version: 0 } as Job)}
+                token={token}
+              />
+            )}
+            {view.assigned.length > 1 && (
+              <select
+                aria-label="Pedido"
+                value={active?.id}
+                onChange={(e) => {
+                  select(e.target.value);
+                  setTab(1);
+                }}
+              >
+                {view.assigned.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    #{j.order_number} ·{" "}
+                    {j.accepted_at ? "Aceptado" : "Por aceptar"}
+                  </option>
+                ))}
+              </select>
+            )}
+          </section>
           {(tab === 0 || tab === 3) && (
             <section>
               <small>
@@ -456,7 +697,36 @@ function Shift({ session }: { session: Session }) {
                 </button>
               </div>
               {tab === 3 && (
-                <button onClick={() => auth.signOut({ scope: "local" })}>
+                <button disabled={!!active} onClick={() => enterLab("")}>
+                  {active
+                    ? "Termina tu entrega antes de probar"
+                    : "Modo prueba · ingresar código"}
+                </button>
+              )}
+              {tab === 3 && process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY && (
+                <>
+                  <button onClick={activateAlerts}>
+                    Activar avisos de pedidos
+                  </button>
+                  <small role="status">{pushInfo}</small>
+                </>
+              )}
+              {tab === 3 && (
+                <button
+                  onClick={async () => {
+                    await api(token, "availability", { available: false });
+                    try {
+                      const reg =
+                        await navigator.serviceWorker?.getRegistration(
+                          "/reparto",
+                        );
+                      await (
+                        await reg?.pushManager?.getSubscription()
+                      )?.unsubscribe();
+                    } catch {}
+                    await auth.signOut({ scope: "local" });
+                  }}
+                >
                   Cerrar sesión
                 </button>
               )}
@@ -466,7 +736,9 @@ function Shift({ session }: { session: Session }) {
             <>
               {active ? (
                 <section>
-                  <small>EN TU TURNO</small>
+                  <small>
+                    {active.accepted_at ? "ACEPTADO" : "NUEVA ASIGNACIÓN"}
+                  </small>
                   <h2>Pedido #{active.order_number}</h2>
                   <button onClick={() => setTab(1)}>Ver mi ruta</button>
                 </section>
@@ -526,15 +798,40 @@ function Shift({ session }: { session: Session }) {
                     ? "Cobrar " + money(active.cash_to_collect)
                     : "Sin cobro en efectivo"}
               </p>
-              {active.customer_phone && (
-                <a
-                  href={"tel:" + active.customer_phone.replace(/[^+0-9]/g, "")}
+              {!active.accepted_at && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    refresh("deliveries/" + active.id + "/accept", {
+                      version: active.version,
+                    })
+                  }
                 >
-                  Llamar al cliente
-                </a>
+                  Aceptar pedido
+                </button>
+              )}
+              {active.contact ? (
+                <div className={styles.contacts}>
+                  <a href={active.contact.tel}>
+                    <Phone size={19} />
+                    Llamar
+                  </a>
+                  <a href={active.contact.message}>
+                    <MessageCircle size={19} />
+                    WhatsApp
+                  </a>
+                  <a href={active.contact.location}>
+                    <MapPin size={19} />
+                    Pedir ubicación
+                  </a>
+                </div>
+              ) : (
+                <small>
+                  Teléfono inválido o ausente · Consulta al negocio.
+                </small>
               )}
               <RideMap job={active} token={token} />
-              {active.order_status === "EN_CAMINO" ? (
+              {active.accepted_at && active.order_status === "EN_CAMINO" ? (
                 <>
                   <button
                     className={styles.done}
@@ -557,7 +854,6 @@ function Shift({ session }: { session: Session }) {
                   >
                     Pedido entregado
                   </button>
-                  <Tracking job={active} token={token} />
                 </>
               ) : (
                 <p>

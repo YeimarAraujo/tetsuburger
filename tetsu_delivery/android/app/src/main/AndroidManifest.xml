@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
         android:label="Tetsu Delivery"
         android:allowBackup="false"
@@ -16,7 +18,7 @@
             android:value="${googleMapsAndroidKey}" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="delivery_updates" />
+            android:value="delivery_dispatch_v2" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

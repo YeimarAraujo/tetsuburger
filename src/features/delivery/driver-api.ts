@@ -1,4 +1,5 @@
 import "server-only";
+import {contact,duration,type Phase} from "./logistics";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createPublicClient } from "@/lib/supabase/public";
@@ -53,14 +54,14 @@ export async function requireDriver(request: Request) {
   return { db, courier: driver.data as { id: string; name: string; available: boolean }, userId: user.id, dispatchEnabled: dispatch.data === true };
 }
 
-export async function listDriverDeliveries(request: Request, status: "OFFERED" | "ASSIGNED" | "COMPLETED") {
-  const { db, courier, dispatchEnabled } = await requireDriver(request);
+export async function listDriverDeliveries(request: Request, status: "OFFERED" | "ASSIGNED" | "COMPLETED",context?:Awaited<ReturnType<typeof requireDriver>>) {
+  const { db, courier, dispatchEnabled } = context??await requireDriver(request);
   if (status === "OFFERED" && (!dispatchEnabled || !courier.available)) return [];
   const orderFields = status === "ASSIGNED"
     ? "status,order_number,delivery_fee,delivery_subsidy,delivered_at,driver_handoff_at,customer_address,customer_name,customer_phone,payment_method,total,cash_amount"
     : "status,order_number,delivery_fee,delivery_subsidy,delivered_at,driver_handoff_at,customer_address,payment_method";
   const query = db.from("delivery_assignments")
-    .select(`id,order_id,version,status,mode,orders!inner(${orderFields})`)
+    .select(`id,order_id,version,status,mode,received_at,accepted_at,departed_at,handed_at,orders!inner(${orderFields})`)
     .in("status",status==="COMPLETED"?["ASSIGNED","COMPLETED"]:[status])
     .order("updated_at", { ascending: false })
     .limit(50);
@@ -69,7 +70,7 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
   if (status !== "OFFERED") query.eq("courier_id", courier.id);
   const { data, error } = await query;
   if (error) throw error;
-  type Job = {
+  type Job = Phase & {
     id: string; order_id: string; version: number; status: string; mode: string;
     orders: {
       status: string; order_number: number; delivery_fee: number; delivery_subsidy: number | null;
@@ -91,6 +92,7 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
     .map((quote) => [quote.order_id, quote.delivery_zones?.name ?? null]));
   return jobs.map(({ orders: order, order_id, ...job }) => ({
     ...job,
+    duration_seconds:duration(job),
     order_status: order.status,
     order_number: order.order_number,
     rate: Number(order.delivery_fee) + Number(order.delivery_subsidy ?? 0),
@@ -98,6 +100,7 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
     delivered_at: order.driver_handoff_at??order.delivered_at,
     ...(status==="COMPLETED"?{pending_cash:order.status!=="ENTREGADO",payment_method:order.payment_method}:{}),
     ...(status === "ASSIGNED" ? {
+      contact:contact(order.customer_phone,order.customer_name??"",courier.name),
       address: order.customer_address, customer_name: order.customer_name, customer_phone: order.customer_phone,
       payment_method: order.payment_method,
       cash_to_collect: order.payment_method === "TRANSFERENCIA" ? 0

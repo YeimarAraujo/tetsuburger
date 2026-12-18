@@ -43,8 +43,9 @@ export const GET = driverRoute(async (request, context: { params: Promise<{ id: 
       .eq("courier_id", courier.id).eq("assignment_version", job.version)
       .gt("received_at", new Date(Date.now() - 120_000).toISOString()).maybeSingle(),
   ]);
+  const manualPin=plan.data?null:coordinates.safeParse((await db.from("settings").select("value").eq("key","delivery_pickup_pin").maybeSingle()).data?.value);
   const kitchen = point(quote.data?.kitchen_latitude, quote.data?.kitchen_longitude)
-    ?? point(plan.data?.kitchen_latitude, plan.data?.kitchen_longitude);
+    ?? point(plan.data?.kitchen_latitude, plan.data?.kitchen_longitude) ?? (manualPin?.success?manualPin.data:null);
   const destination=point(pin.data?.latitude,pin.data?.longitude)??point(quote.data?.latitude,quote.data?.longitude);
   const body=request.method==="POST"?await request.json().catch(()=>null):null;
   const origin=point(body?.latitude,body?.longitude)??point(location.data?.latitude,location.data?.longitude)??kitchen;

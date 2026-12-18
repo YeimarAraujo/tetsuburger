@@ -12,29 +12,45 @@ export const metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function ManualOrderPage() {
+import { createManualOrder } from "@/features/orders/manual-actions";
+import { Training } from "@/components/admin/orders/training";
+import { readPages } from "@/features/finance/queries";
+export default async function ManualOrderPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ modo?: string }>;
+}) {
+  const practice = (await searchParams).modo === "prueba";
   const supabase = await createClient();
 
-  const [productsRes, addonsRes, productAddonsRes, settingsRes, couriers] = await Promise.all([
-    supabase
-      .from("products")
-      .select("id, name, price, image_url, is_available")
-      .eq("is_active", true)
-      .order("name"),
-    supabase.from("addons").select("id, name, price").eq("is_active", true),
-    supabase.from("product_addons").select("product_id, addon_id"),
-    supabase.from("settings").select("key, value").eq("is_public", true),
-    supabase.from("couriers").select("id, name, active").eq("active", true).order("name"),
-  ]);
+  const [productsRes, addonsRes, productAddonsRes, settingsRes, couriers] =
+    await Promise.all([
+      supabase
+        .from("products")
+        .select("id, name, price, image_url, is_available")
+        .eq("is_active", true)
+        .order("name"),
+      supabase.from("addons").select("id, name, price").eq("is_active", true),
+      supabase.from("product_addons").select("product_id, addon_id"),
+      supabase.from("settings").select("key, value").eq("is_public", true),
+      supabase
+        .from("couriers")
+        .select("id, name, active")
+        .eq("active", true)
+        .order("name"),
+    ]);
 
   const rawProducts = productsRes.data ?? [];
 
   const availabilityByProduct = await getAddonsAvailability(
-    rawProducts.map((p) => p.id)
+    rawProducts.map((p) => p.id),
   );
 
   const addonMap = new Map(
-    (addonsRes.data ?? []).map((a) => [a.id, { id: a.id, name: a.name, price: Number(a.price) }])
+    (addonsRes.data ?? []).map((a) => [
+      a.id,
+      { id: a.id, name: a.name, price: Number(a.price) },
+    ]),
   );
 
   const productAddonsMap = new Map<string, string[]>();
@@ -61,9 +77,56 @@ export default async function ManualOrderPage() {
   });
 
   const settings = Object.fromEntries(
-    (settingsRes.data ?? []).map((r) => [r.key, r.value])
+    (settingsRes.data ?? []).map((r) => [r.key, r.value]),
   ) as Record<string, unknown>;
 
+  if (practice) {
+    const [base, extras, supplies] = await Promise.all([
+      readPages((a, b) =>
+        supabase
+          .from("product_consumptions")
+          .select("product_id,inventory_item_id,quantity")
+          .order("product_id")
+          .order("inventory_item_id")
+          .range(a, b),
+      ),
+      readPages((a, b) =>
+        supabase
+          .from("addon_consumptions")
+          .select("addon_id,inventory_item_id,quantity")
+          .order("addon_id")
+          .order("inventory_item_id")
+          .range(a, b),
+      ),
+      readPages((a, b) =>
+        supabase
+          .from("inventory_items")
+          .select("id,name,unit,cost,current_stock")
+          .order("id")
+          .range(a, b),
+      ),
+    ]);
+    const recipes = [
+      ...base.map((r) => ({
+        source: "product:" + r.product_id,
+        item: r.inventory_item_id,
+        quantity: Number(r.quantity),
+      })),
+      ...extras.map((r) => ({
+        source: "addon:" + r.addon_id,
+        item: r.inventory_item_id,
+        quantity: Number(r.quantity),
+      })),
+    ];
+    return (
+      <Training
+        products={products}
+        couriers={couriers.data ?? []}
+        defaultDeliveryFee={Number(settings.delivery_fee ?? 0)}
+        catalog={{ supplies, recipes }}
+      />
+    );
+  }
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 lg:p-6">
       <PageHeader
@@ -72,6 +135,7 @@ export default async function ManualOrderPage() {
       />
 
       <ManualOrderForm
+        submitAction={createManualOrder}
         products={products}
         couriers={couriers.data ?? undefined}
         defaultDeliveryFee={Number(settings.delivery_fee ?? 0)}

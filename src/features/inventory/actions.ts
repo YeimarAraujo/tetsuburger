@@ -113,20 +113,33 @@ export async function findInventoryItemByBarcode(
   const { data } = await supabase
     .from("inventory_items")
     .select("id, name, cost")
-    .eq("is_active",true)
+    .eq("is_active", true)
     .eq("barcode", code)
     .maybeSingle();
 
   return data ?? null;
 }
 
-export async function changeInventoryVisibility(ids:string[],active:boolean):Promise<ActionResult>{
-  const checked=z.array(z.uuid()).min(1).max(100).safeParse(ids);
-  if(!checked.success||typeof active!=="boolean")return {error:"Revisa los insumos seleccionados."};
-  const db=await createClient();
-  const {error}=await db.rpc("set_inventory_visibility",{ids:checked.data,make_active:active});
-  if(error)return {error:error.code==="P0001"?error.message:"No se pudo actualizar la selección."};
-  revalidatePath("/admin","layout");
+export async function changeInventoryVisibility(
+  ids: string[],
+  active: boolean,
+): Promise<ActionResult> {
+  const checked = z.array(z.uuid()).min(1).max(100).safeParse(ids);
+  if (!checked.success || typeof active !== "boolean")
+    return { error: "Revisa los insumos seleccionados." };
+  const db = await createClient();
+  const { error } = await db.rpc("set_inventory_visibility", {
+    ids: checked.data,
+    make_active: active,
+  });
+  if (error)
+    return {
+      error:
+        error.code === "P0001"
+          ? error.message
+          : "No se pudo actualizar la selección.",
+    };
+  revalidatePath("/admin", "layout");
   return {};
 }
 
@@ -184,4 +197,55 @@ export async function closeCount(input: unknown): Promise<ActionResult> {
   revalidatePath("/admin/inventario");
   revalidatePath("/admin/finanzas");
   return {};
+}
+
+const correctionSchema = z.object({
+  key: z
+    .string()
+    .regex(/^stocktake:\d{4}-\d{2}-\d{2}:(opening|quick|closing)$/),
+  item: z.uuid(),
+  quantity: z.number().min(0).max(999999999.999),
+  reason: z.string().trim().min(3).max(200),
+  token: z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .optional(),
+});
+export async function correctCount(input: unknown) {
+  const parsed = correctionSchema.safeParse(input);
+  if (!parsed.success) return { error: "Revisa la cantidad y el motivo." };
+  const { key, item, quantity, reason, token } = parsed.data;
+  const db = await createClient();
+  const { data, error } = await db.rpc("correct_stocktake", {
+    p_key: key,
+    p_item: item,
+    p_quantity: quantity,
+    p_reason: reason,
+    p_token: token ?? null,
+  });
+  if (error)
+    return {
+      error:
+        error.code === "P0001"
+          ? error.message
+          : "No se pudo verificar el conteo. Actualiza y vuelve a intentar.",
+    };
+  if (token) {
+    revalidatePath("/admin/inventario");
+    revalidatePath("/admin/finanzas");
+    return { saved: true };
+  }
+  return {
+    preview: data as {
+      token: string;
+      before: number;
+      after: number;
+      stock: number;
+      next: number;
+      stop: string | null;
+      food: number | null;
+      oldFood: number | null;
+      affected: number;
+    },
+  };
 }

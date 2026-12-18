@@ -2,13 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSCameraUsageDescription</key>
+    <string>Lee el código QR para entrar a una sesión de prueba.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Tetsu Delivery</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
+  <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+  <string>Comparte tu ubicación con Tetsu durante el turno que activaste, incluso con la pantalla bloqueada.</string>
+  <key>UIBackgroundModes</key><array><string>location</string></array>
+  <key>NSLocationWhenInUseUsageDescription</key>
 	<string>Si activas compartir ubicación, Tetsu Burger verá tu posición durante la entrega mientras uses la app.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>

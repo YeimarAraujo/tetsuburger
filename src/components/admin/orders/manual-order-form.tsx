@@ -11,7 +11,8 @@ import { toast } from "sonner";
 import type { CartAddon } from "@/store/cart";
 import type { AddonTipo, PaymentMethod } from "@/types/db";
 import { itemKey } from "@/store/cart";
-import { createManualOrder } from "@/features/orders/manual-actions";
+import type {PracticeDraft} from "@/features/orders/training";
+import type { createManualOrder } from "@/features/orders/manual-actions";
 import type { CourierOption } from "@/features/couriers/types";
 import { addonCharged, addonLabel } from "@/lib/addons";
 import { formatCOP } from "@/lib/format";
@@ -72,12 +73,12 @@ function lineTotal(line: LineItem): number {
 export function ManualOrderForm({
   products,
   defaultDeliveryFee,
-  couriers,
+  couriers,submitAction,onPractice,
 }: {
   products: ManualProduct[];
   defaultDeliveryFee: number;
   couriers?: CourierOption[];
-}) {
+} & ({submitAction:typeof createManualOrder;onPractice?:never}|{onPractice:(d:PracticeDraft)=>void;submitAction?:never})) {
   const router = useRouter();
 
   const [search, setSearch] = useState("");
@@ -192,9 +193,14 @@ export function ManualOrderForm({
       return;
     }
 
+    if(onPractice){
+      if(!Number.isFinite(total)||total<0||fee<0||!Number.isFinite(fee))return toast.error("Revisa los valores");
+      onPractice({lines,customerName,customerPhone,address,barrio,courier,deliveryType,paymentMethod,cash:paymentMethod==="MIXTO"?cashNum:null,notes,fee,total,subtotal,pending:feeMode==="pending"||(feeMode==="barrio"&&tarifa==null),subsidy:feeMode==="covered"?Number(subsidy):0});
+      return;
+    }
     setSaving(true);
 
-    const result = await createManualOrder(
+    const result = await submitAction(
       {
         customer_name: customerName,
         customer_phone: customerPhone,
@@ -557,11 +563,11 @@ export function ManualOrderForm({
                   Registrando…
                 </>
               ) : (
-                `Registrar pedido · ${formatCOP(total)}`
+                `${onPractice?"Crear prueba":"Registrar pedido"} · ${formatCOP(total)}`
               )}
             </Button>
             <p className="text-center text-xs text-muted-foreground">
-              Aparecerá en Pedidos en vivo como MANUAL (Confirmado)
+              {onPractice?"Solo en esta sesión · sin venta ni descuento de stock":"Aparecerá en Pedidos en vivo como MANUAL (Confirmado)"}
             </p>
           </CardContent>
         </Card>

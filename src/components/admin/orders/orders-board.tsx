@@ -62,6 +62,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import {phaseLabel,type Phase} from "@/features/delivery/logistics";
 import { KitchenTicket } from "./kitchen-ticket";
 import { CourierAssignment } from "@/components/admin/orders/courier-assignment";
 import type { CourierOption } from "@/features/couriers/types";
@@ -84,6 +86,7 @@ export interface BoardOrder {
   delivery_subsidy?: number | null;
   delivery_fee_retained: boolean;
   courier_id?: string | null;
+  delivery_assignments?:(Phase&{status:string})[];
   courier_external?: boolean;
   delivery_external_provider?: string | null;
   delivery_external_cost?: number | null;
@@ -158,7 +161,7 @@ async function fetchOrderDetail(
 ): Promise<BoardOrder | null> {
   const { data } = await supabase
     .from("orders")
-    .select("*, items:order_items(*, order_item_addons(*))")
+    .select("*,delivery_assignments(status,received_at,accepted_at,departed_at,handed_at), items:order_items(*, order_item_addons(*))")
     .eq("id", orderId)
     .single();
 
@@ -239,7 +242,7 @@ export function OrdersBoard({
     const supabase = createClient();
     const { data, error } = await supabase
       .from("orders")
-      .select("*, items:order_items(*, order_item_addons(*))")
+      .select("*,delivery_assignments(status,received_at,accepted_at,departed_at,handed_at), items:order_items(*, order_item_addons(*))")
       .in("status", ACTIVE_STATUSES)
       .order("created_at");
 
@@ -260,6 +263,11 @@ export function OrdersBoard({
 
     const channel = supabase
       .channel("orders-board")
+      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"delivery_assignments"},async event=>{
+        if(event.new.status!=="ASSIGNED")return;
+        const detail=await fetchOrderDetail(supabase,event.new.order_id);
+        if(detail)upsertOrder(detail);
+      })
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "orders" },
@@ -1133,7 +1141,7 @@ function OrderCard({
         </p>
       ) : null}
 
-      <KitchenTicket order={order} />
+      <KitchenTicket order={order} courier={order.courier_external?order.delivery_external_provider??"Externo":couriers?.find(c=>c.id===order.courier_id)?.name}/>
       {/* Cobro */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
         <div className="min-w-0">
@@ -1197,8 +1205,9 @@ function OrderCard({
         </button>
       ) : null}
 
-      {isDelivery&&order.courier_id&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-orange-500/10 p-3 text-sm font-medium">
-        <span>Domi · {couriers?.find(c=>c.id===order.courier_id)?.name??"Asignado"}</span>
+      {isDelivery&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-orange-500/10 p-3 text-sm font-medium">
+        <Badge variant="secondary">{phaseLabel(order.delivery_assignments?.find(j=>j.status==="ASSIGNED"),order.status,order.courier_external)}</Badge>
+        {order.courier_id&&<span>Domi · {couriers?.find(c=>c.id===order.courier_id)?.name??"Asignado"}</span>}
         {order.driver_handoff_at&&order.status==="EN_CAMINO"&&<strong>Entregado al cliente · Confirmar recaudo en caja</strong>}
       </div>}
       {isDelivery && couriers && (

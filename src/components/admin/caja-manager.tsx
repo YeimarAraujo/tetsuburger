@@ -1,4 +1,5 @@
 "use client";
+import { CashDialog } from "./cash-dialog";
 import {ReservePanel} from "./reserve-panel";
 import type {Liquidity} from "@/features/finance/liquidity";
 
@@ -6,7 +7,7 @@ import { percent } from "@/lib/restaurant-metrics";
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, CircleDollarSign, Coins, CreditCard, Landmark, Loader2, PiggyBank, Plus, Scale, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, CircleDollarSign, Coins, CreditCard, HandCoins, Landmark, Loader2, PiggyBank, Plus, Scale, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { createCajaMovement, createCajaTransfer, deleteCajaMovement } from "@/features/caja/actions";
 import { formatPaymentCOP, formatDate } from "@/lib/format";
@@ -407,7 +408,66 @@ export function CajaManager({
         ))}
       </div>
 
-      <ReservePanel key={JSON.stringify(flow)} flow={flow}/>
+      <div role="group" aria-label="Consultas de caja" className="grid gap-3 lg:grid-cols-3">
+        <CashDialog title="Deuda de socios" icon={HandCoins}>
+          <CajaSociosCard socios={socios} movimientos={socioMovs} />
+        </CashDialog>
+        <CashDialog title="Variación operativa semanal" icon={PiggyBank}>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <PiggyBank className="size-4 text-primary" />
+                Variación operativa semanal
+              </CardTitle>
+              <CardDescription>
+                Cuánto creció la Base Operativa en la semana (saldo final vs saldo
+                de la semana anterior) y cómo se movió la Base de Compras.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-1.5">
+                {weeks.map((w, i) => (
+                  <Button
+                    key={w.label}
+                    variant={weekIdx === i ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setWeekIdx(i)}
+                  >
+                    {w.label}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Semana {formatDate(`${weekData.start}T12:00:00Z`)} → {formatDate(`${weekData.end}T12:00:00Z`)} ·{" "}
+                {weekData.finSemana ? `último día trabajado: ${formatDate(`${weekData.finSemana}T12:00:00Z`)}` : "sin movimientos en la semana"}
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Base operativa · saldo fin de semana</p>
+                  <p className="text-lg font-bold">{formatPaymentCOP(weekData.gananciaFin.total)}</p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Base operativa · saldo fin semana anterior</p>
+                  <p className="text-lg font-bold text-muted-foreground">{formatPaymentCOP(weekData.gananciaPrev.total)}</p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Cambio semanal de saldo</p>
+                  <p className={`text-lg font-bold ${weekData.gananciaSemana >= 0 ? "text-emerald-600" : "text-red-600"}`}>
+                    {formatPaymentCOP(weekData.gananciaSemana)}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Variación de Compras en la semana</p>
+                  <p className={`text-lg font-bold ${weekData.comprasSemana >= 0 ? "text-emerald-600" : "text-red-600"}`}>
+                    {formatPaymentCOP(weekData.comprasSemana)}
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </CashDialog>
+        <ReservePanel key={JSON.stringify(flow)} flow={flow} />
+      </div>
       {/* KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
@@ -597,63 +657,6 @@ export function CajaManager({
           </div>
         </CardContent>
       </Card>
-
-      {/* Variación operativa semanal */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <PiggyBank className="size-4 text-primary" />
-            Variación operativa semanal
-          </CardTitle>
-          <CardDescription>
-            Cuánto creció la Base Operativa en la semana (saldo final vs saldo
-            de la semana anterior) y cómo se movió la Base de Compras.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-1.5">
-            {weeks.map((w, i) => (
-              <Button
-                key={w.label}
-                variant={weekIdx === i ? "default" : "outline"}
-                size="sm"
-                onClick={() => setWeekIdx(i)}
-              >
-                {w.label}
-              </Button>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Semana {formatDate(`${weekData.start}T12:00:00Z`)} → {formatDate(`${weekData.end}T12:00:00Z`)} ·{" "}
-            {weekData.finSemana ? `último día trabajado: ${formatDate(`${weekData.finSemana}T12:00:00Z`)}` : "sin movimientos en la semana"}
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Base operativa · saldo fin de semana</p>
-              <p className="text-lg font-bold">{formatPaymentCOP(weekData.gananciaFin.total)}</p>
-            </div>
-            <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Base operativa · saldo fin semana anterior</p>
-              <p className="text-lg font-bold text-muted-foreground">{formatPaymentCOP(weekData.gananciaPrev.total)}</p>
-            </div>
-            <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Cambio semanal de saldo</p>
-              <p className={`text-lg font-bold ${weekData.gananciaSemana >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                {formatPaymentCOP(weekData.gananciaSemana)}
-              </p>
-            </div>
-            <div className="rounded-lg border p-3">
-              <p className="text-xs text-muted-foreground">Variación de Compras en la semana</p>
-              <p className={`text-lg font-bold ${weekData.comprasSemana >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                {formatPaymentCOP(weekData.comprasSemana)}
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Deuda de socios */}
-      <CajaSociosCard socios={socios} movimientos={socioMovs} />
 
       {/* Filtros */}
       <DateRangeFilter

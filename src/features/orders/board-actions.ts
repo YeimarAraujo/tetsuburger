@@ -1,5 +1,6 @@
 "use server";
 
+import {wakeDispatcher} from "@/features/delivery/dispatch-push";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -78,6 +79,7 @@ const statusValues = [
 type OrderStatusValue = (typeof statusValues)[number];
 
 function revalidateOrderViews() {
+  wakeDispatcher();
   revalidatePath("/admin/pedidos");
   revalidatePath("/admin");
   revalidatePath("/admin/caja");
