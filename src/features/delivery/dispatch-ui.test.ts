@@ -5,9 +5,27 @@ import {ticket} from "../../components/admin/orders/kitchen-ticket";
 import type {BoardOrder} from "@/components/admin/orders/orders-board";
 
 vi.mock("@/components/ui/button",()=>({Button:vi.fn()}));
+vi.mock("@/lib/order-edit",()=>import("../../lib/order-edit"));
+vi.mock("@/lib/payments",()=>import("../../lib/payments"));
 vi.mock("@/lib/addons",()=>import("../../lib/addons"));
 vi.mock("@/lib/format",()=>import("../../lib/format"));
 vi.mock("@/features/orders/consumption-actions",()=>({getOrderConsumptionBreakdown:vi.fn()}));
+
+it("la PWA visible no solicita silencio y vibración simultáneos",async()=>{
+  const listeners:Record<string,(e:unknown)=>void>={};
+  const showNotification=vi.fn(),postMessage=vi.fn();
+  runInNewContext(readFileSync("public/reparto-sw.js","utf8"),{self:{
+    addEventListener:(name:string,fn:typeof listeners[string])=>{listeners[name]=fn},
+    registration:{showNotification},clients:{matchAll:async()=>[{visibilityState:"visible",postMessage}]}
+  }});
+  let task:Promise<void>|undefined;
+  const id="4e002f50-6157-4872-b20e-646d33d262eb";
+  listeners.push({data:{json:()=>({id,lab:"123456",event:"ASSIGNED"})},waitUntil:(p:Promise<void>)=>{task=p}});
+  await task;
+  expect(postMessage).toHaveBeenCalledWith({lab:"123456",notice:id});
+  expect(showNotification.mock.calls[0][1]).toMatchObject({silent:true});
+  expect(showNotification.mock.calls[0][1]).not.toHaveProperty("vibrate");
+});
 
 it("la alerta abre el pedido incluso sin ventanas de reparto abiertas",async()=>{
   const listeners:Record<string,(e:unknown)=>Promise<void>>={};

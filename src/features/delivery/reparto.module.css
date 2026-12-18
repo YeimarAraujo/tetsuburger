@@ -1,149 +1,764 @@
+/* Tetsu Delivery · app de reparto
+   Estilo inspirado en apps de domicilios actuales (Rappi, Uber Eats, DiDi Food):
+   tarjetas redondeadas, barra inferior, CTA grande fijo y estados claros. */
+
 .shell {
-  margin: -8px;
+  --ink: #0f1b16;
+  --ink-2: #4b5a53;
+  --ink-3: #8a978f;
+  --bg: #f2f4f1;
+  --card: #ffffff;
+  --line: #e4e8e5;
+  --brand: #0e8f5a;
+  --brand-dark: #0a6b43;
+  --brand-soft: #e3f5ec;
+  --accent: #ff6a2b;
+  --accent-soft: #fff0e8;
+  --danger: #d93a3a;
+  --danger-soft: #fdeaea;
+  --radius: 20px;
+  --shadow: 0 1px 2px rgba(15, 27, 22, 0.05), 0 8px 24px rgba(15, 27, 22, 0.06);
+  --nav-h: 72px;
+
   min-height: 100dvh;
-  background: linear-gradient(#17251f 205px, #fffaf4 205px);
-  font:
-    16px/1.5 system-ui,
-    sans-serif;
-  color: #17251f;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
+
+.shell * {
+  box-sizing: border-box;
+}
+
 .shell main {
-  max-width: 460px;
-  margin: auto;
-  padding: calc(28px + env(safe-area-inset-top)) 20px
-    calc(110px + env(safe-area-inset-bottom));
+  max-width: 520px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  padding: 0 16px calc(var(--nav-h) + 28px + env(safe-area-inset-bottom));
 }
-.shell header {
+
+.shell h1,
+.shell h2,
+.shell p {
+  margin: 0;
+}
+
+.shell h1 {
+  font-size: 26px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 800;
+}
+
+.shell h2 {
+  font-size: 19px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.shell small {
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+
+.shell a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---------- Marca ---------- */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(14px + env(safe-area-inset-top)) 0 10px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  font-size: 17px;
+}
+
+.brand img {
+  border-radius: 14px;
+  width: 38px;
+  height: 38px;
+}
+
+.brandTag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+
+/* ---------- Tarjetas ---------- */
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: var(--shadow);
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cardFlat {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.between {
+  justify-content: space-between;
+}
+
+.muted {
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* ---------- Estado en vivo / chips ---------- */
+.statusBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+.chipLive {
+  background: var(--brand-soft);
+  border-color: transparent;
+  color: var(--brand-dark);
+}
+
+.chipWarn {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: #b9460f;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.chipLive .dot {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(14, 143, 90, 0.5);
+  }
+
+  50% {
+    box-shadow: 0 0 0 6px rgba(14, 143, 90, 0);
+  }
+}
+
+/* ---------- Botones ---------- */
+.shell button {
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 14px;
+  min-height: 48px;
+  padding: 0 18px;
+  font-weight: 700;
+  font-size: 15px;
+  background: var(--ink);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.12s ease, opacity 0.12s ease, background 0.12s ease;
+}
+
+.shell button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.shell button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btnPrimary {
+  background: var(--brand) !important;
+  min-height: 54px !important;
+  font-size: 16px !important;
+  width: 100%;
+}
+
+.btnGhost {
+  background: #fff !important;
+  color: var(--ink) !important;
+  border: 1.5px solid var(--line) !important;
+}
+
+.btnDanger {
+  background: var(--danger-soft) !important;
+  color: var(--danger) !important;
+}
+
+.btnSoft {
+  background: var(--brand-soft) !important;
+  color: var(--brand-dark) !important;
+}
+
+.done {
+  background: var(--brand) !important;
+  width: 100%;
+  min-height: 58px !important;
+  font-size: 17px !important;
+  box-shadow: 0 10px 24px rgba(14, 143, 90, 0.35);
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+}
+
+.actions>* {
+  flex: 1;
+}
+
+.actions a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+/* ---------- Interruptor de turno ---------- */
+.shiftCard {
+  background: linear-gradient(145deg, #12261d 0%, #0e3b29 100%);
+  color: #fff;
+  border-radius: 24px;
+  padding: 18px;
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 14px 34px rgba(14, 59, 41, 0.35);
+}
+
+.shiftCard small {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.shiftCard h1 {
+  color: #fff;
+}
+
+.shiftState {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7ff0b6;
+}
+
+.shiftState.off {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.shiftCard .btnPrimary {
+  background: #2ee59d !important;
+  color: #06241a !important;
+}
+
+.shiftCard .btnOff {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #fff !important;
+}
+
+.shiftCard .btnGhost {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+}
+
+/* ---------- Pestañas inferiores ---------- */
+.tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: space-around;
+  max-width: 520px;
+  margin: 0 auto;
+  height: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  padding: 8px 8px env(safe-area-inset-bottom);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border-top: 1px solid var(--line);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -8px 30px rgba(15, 27, 22, 0.07);
+}
+
+.shell .tabs button {
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  min-height: 56px;
+  padding: 0;
+  border-radius: 14px;
+  position: relative;
+}
+
+.shell .tabs button[aria-pressed="true"] {
+  color: var(--brand-dark);
+}
+
+.shell .tabs button[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 26px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--brand);
+}
+
+.tabBadge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- Ofertas ---------- */
+.offer {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-top: 12px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.offerTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.fee {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--brand-dark);
+  text-align: right;
+}
+
+.feeLabel {
+  font-size: 11px;
+  color: var(--ink-3);
+  font-weight: 600;
+  text-align: right;
+}
+
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: #b9460f;
+}
+
+.empty {
+  text-align: center;
+  padding: 36px 16px;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.emptyIcon {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  display: grid;
+  place-items: center;
+}
+
+/* ---------- Pedido activo ---------- */
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+
+.step::before {
+  content: "";
+  height: 5px;
+  border-radius: 5px;
+  background: var(--line);
+}
+
+.stepOn {
+  color: var(--brand-dark);
+}
+
+.stepOn::before {
+  background: var(--brand);
+}
+
+.address {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.customer {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: white;
-  font-size: 22px;
-  font-weight: 750;
-  margin-bottom: 24px;
 }
-.shell img {
-  border-radius: 14px;
-}
-.shell section {
-  background: white;
-  border: 1px solid #eae6de;
-  box-shadow: 0 10px 32px #17251f0c;
-  border-radius: 24px;
-  padding: 22px;
-  margin: 16px 0;
-}
-.shell h1,
-.shell h2 {
-  letter-spacing: -0.04em;
-  line-height: 1.2;
-  margin: 8px 0 18px;
-}
-.shell small {
-  display: block;
-  color: #58655f;
-  font-weight: 600;
-  margin: 8px 0;
-}
-.shell :is(input, button, a) {
-  box-sizing: border-box;
-  width: 100%;
-  display: block;
-  border: 1px solid #dae1de;
-  padding: 14px;
-  border-radius: 14px;
-  font: inherit;
-  margin: 8px 0 16px;
-  color: inherit;
-  background: white;
-}
-.shell :is(button, a) {
-  cursor: pointer;
-  text-align: center;
-  font-weight: 650;
-  text-decoration: none;
-  background: #edf3ef;
-  border: 0;
-}
-.shell form button,
-.shell section button:first-of-type {
-  background: oklch(0.698 0.197 38);
-  color: white;
-}
-.shell button:disabled {
-  opacity: 0.6;
-}
-.shell [role="alert"] {
-  color: #a32814;
-}
-.tabs {
-  position: fixed;
-  z-index: 10;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(100%, 510px);
-  display: flex;
-  background: white;
-  box-shadow: 0 -6px 24px #17251f14;
-  padding-bottom: env(safe-area-inset-bottom);
-  border-radius: 22px 22px 0 0;
-}
-.shell .tabs button {
+
+.avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
   display: grid;
-  justify-items: center;
-  gap: 4px;
-  background: none;
-  font-size: 12px;
-  margin: 5px;
-  padding: 11px 0;
+  place-items: center;
+  font-weight: 800;
+  font-size: 17px;
+  flex-shrink: 0;
 }
-.shell .tabs button[aria-pressed="true"],
-.shell section .done {
-  background: #f45b25;
-  color: white;
-}
-.actions {
+
+.cash {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: #8f3708;
+  font-weight: 700;
   font-size: 14px;
 }
-.entry {
-  border-top: 1px solid #dae1de;
-  margin-top: 14px;
-  padding-top: 14px;
+
+.cashPaid {
+  background: var(--brand-soft);
+  color: var(--brand-dark);
 }
-.shell :global(.leaflet-container) a {
-  display: inline;
-  width: auto;
-  background: none;
-  padding: 0;
-  margin: 0;
-  border-radius: 0;
-  color: #214981;
+
+.contacts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.contacts a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 6px;
+  border-radius: 16px;
+  background: var(--bg);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.contacts a svg {
+  color: var(--brand-dark);
+}
+
+.mapBox {
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.routeStats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.stickyCta {
+  position: sticky;
+  bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom));
+  z-index: 10;
+  margin-top: 4px;
+}
+
+/* ---------- Historial ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.stat {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat b {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 8px;
+}
+
+.shell input,
+.shell select {
   font: inherit;
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: #fff;
+  padding: 0 14px;
+  color: var(--ink);
+  outline: none;
 }
-.shell :global(.leaflet-control-zoom) a {
-  display: block;
-  width: 32px;
-  height: 32px;
-  line-height: 32px;
-  background: white;
+
+.shell input:focus,
+.shell select:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 4px var(--brand-soft);
 }
-.shell :global(.leaflet-container) img {
-  border-radius: 0;
+
+.entry {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 14px;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: var(--shadow);
 }
-.shell section[hidden] {
-  display: none;
+
+.entryHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
 }
-.contacts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.shell .contacts a{display:grid;justify-items:center;align-content:center;gap:5px;padding:12px 3px;font-size:12px;color:#17613d}
-.install {
-  color: #47544d;
-  padding: 0 10px;
+
+.badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
 }
-@media (display-mode: standalone) {
-  .install {
-    display: none;
+
+.badgeWarn {
+  background: var(--accent-soft);
+  color: #b9460f;
+}
+
+/* ---------- Perfil ---------- */
+.profileHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.profileHead .avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 24px;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.shell .menu button {
+  justify-content: flex-start;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  min-height: 56px;
+  border-radius: 16px;
+}
+
+.shell .menu button svg {
+  color: var(--brand-dark);
+}
+
+/* ---------- Mensajes ---------- */
+.shell [role="alert"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.skeleton {
+  height: 110px;
+  border-radius: var(--radius);
+  margin-top: 12px;
+  background: linear-gradient(90deg, #e9ede9 25%, #f6f8f6 50%, #e9ede9 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
   }
+}
+
+/* ---------- Login ---------- */
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8vh;
+}
+
+.loginHero {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shell form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.shell label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.install {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px dashed var(--line);
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+
+.shell [hidden] {
+  display: none !important;
 }

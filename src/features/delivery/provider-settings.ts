@@ -1,5 +1,6 @@
 "use server";
 
+import { pushConfig } from "./push-config";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { checkStaff } from "@/features/auth/guard";
@@ -14,12 +15,8 @@ export async function setDeliveryProvider(input: unknown) {
   }).safeParse(input);
   if (!parsed.success) return { error: "Revisa la opción seleccionada." };
   const { key, enabled } = parsed.data;
-  if (key === "delivery_push_enabled" && enabled && !(
-    process.env.DELIVERY_PUSH_WORKER_SECRET && (
-      (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) ||
-      (process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY && process.env.DELIVERY_VAPID_PRIVATE_KEY && process.env.DELIVERY_VAPID_SUBJECT)
-    )
-  )) return { error: "Configura Firebase o Web Push y el procesador de avisos antes de activar esta opción." };
+  const config=pushConfig();
+  if(key==="delivery_push_enabled"&&enabled&&(!config.worker||!(config.web||config.android)))return { error: "Configura Firebase o Web Push y el procesador de avisos antes de activar esta opción." };
 
   const db = createAdminClient();
   const { data, error } = await db.from("settings").update({

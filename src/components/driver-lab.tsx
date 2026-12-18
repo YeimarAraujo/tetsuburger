@@ -2,22 +2,30 @@
 import { useState, useRef, useEffect } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requestLab, useLab } from "@/features/delivery/use-lab";
+import {contact} from "@/features/delivery/logistics";
+import styles from "@/features/delivery/reparto.module.css";
+import {Bike,Route,History,UserRound,Phone,MapPin,MessageCircle} from "lucide-react";
 import { LabMap } from "./lab-map";
 export function DriverLab({
   token,
   db,
-  initial,
+  initial,activateAlerts,pushInfo,
   exit,
 }: {
   token: string;
   db: SupabaseClient;
   initial: string;
+  activateAlerts:()=>Promise<boolean|undefined>;
+  pushInfo:string;
   exit: () => void;
 }) {
   const { view: v, run, act, error, busy, route } = useLab("driver", db, token);
   const [code, type] = useState(initial),
     [gps, toggle] = useState(false),
     [note, say] = useState("");
+  const [tab,select]=useState(0),[phone,change]=useState("");
+  const links=contact(phone,"Cliente de prueba",v?.drivers[v.me??""]?.name??"Repartidor");
+  const jobs=v?.jobs.filter(j=>tab===2?["Entregado","Cancelado"].includes(j.stage):tab===1?!!j.driver&&!["Entregado","Cancelado"].includes(j.stage):tab===0&&!["Entregado","Cancelado"].includes(j.stage));
   const scanner = useRef<HTMLInputElement>(null);
   const seen = useRef(new Set<string>());
   const current = v?.code,
@@ -40,8 +48,7 @@ export function DriverLab({
         device = (await res.json()).data?.id;
       }
     } catch {}
-    if (!device) say("Avisos sin registrar. Puedes activarlos desde Perfil.");
-    await run("join", { code: value, device });
+    if(await run("join", { code: value, device })&&!current&&!initial)toggle(true);
   }
   const auto = useRef(false);
   useEffect(() => {
@@ -125,8 +132,11 @@ export function DriverLab({
   return (
     <>
       <section>
-        <h2>Modo prueba {current}</h2>
-        <p>Solo ensayos · sin entregas reales</p>
+        <strong>PRUEBA · {current}</strong>
+        {v&&<nav className={styles.tabs} aria-label="Reparto de prueba">{([["Pedidos",Bike],["Mi ruta",Route],["Historial",History],["Perfil",UserRound]] as const).map(([label,Icon],i)=><button key={label} aria-pressed={tab===i} onClick={()=>select(i)}><Icon size={19}/>{label}</button>)}</nav>}
+        {!v&&<p>Al entrar compartes GPS mientras la app esté visible.</p>}
+        {(!v||tab===3||!v.drivers[v.me??""]?.alerts)&&<button disabled={busy} onClick={async()=>{if(await activateAlerts()&&current)await join(current)}}>Activar avisos</button>}
+        <small role="status">{pushInfo}</small>
         {error && <p role="alert">{error}</p>}
         {note && <p>{note}</p>}
         {!v ? (
@@ -178,7 +188,7 @@ export function DriverLab({
               Leer QR con la cámara
             </button>
           </>
-        ) : (
+        ) : tab===3 ? (
           <>
             <button
               onClick={() => {
@@ -211,8 +221,8 @@ export function DriverLab({
               Comprobar conexión
             </button>
           </>
-        )}
-        <button
+        ):<small>{gps?"GPS de ensayo · app visible":"GPS detenido"}</small>}
+        {(!v||tab===3)&&<button
           onClick={async () => {
             toggle(false);
             if (v) await run("leave");
@@ -220,10 +230,11 @@ export function DriverLab({
           }}
         >
           Salir de la prueba
-        </button>
+        </button>}
+        {v&&tab===3&&<label>Celular autorizado de prueba<input type="tel" value={phone} onChange={e=>change(e.target.value)}/>Llamadas y mensajes reales. El número solo se usa en esta sesión.</label>}
       </section>
-      {v && !v.jobs.length && <section>Esperando pedidos de prueba…</section>}
-      {v?.jobs.map((j) => (
+      {v && tab!==3&&!jobs?.length && <section>{tab===2?"Sin entregas finalizadas":"Esperando pedidos…"}</section>}
+      {v&&jobs?.map((j) => (
         <section key={j.id}>
           <strong>
             PRUEBA-{j.number} · {j.stage}
@@ -249,8 +260,9 @@ export function DriverLab({
           {j.driver && !["Cancelado", "Entregado"].includes(j.stage) && (
             <>
               <button disabled={busy} onClick={() => act("route", j)}>
-                Probar recorrido
+                Ver ruta
               </button>
+              {links?<div className={styles.contacts}><a href={links.tel}><Phone size={18}/>Llamar</a><a href={links.message}><MessageCircle size={18}/>WhatsApp</a><a href={links.location}><MapPin size={18}/>Pedir ubicación</a></div>:<button onClick={()=>select(3)}>Elegir teléfono de prueba</button>}
               {route?.job === j.id && (
                 <>
                   <p>

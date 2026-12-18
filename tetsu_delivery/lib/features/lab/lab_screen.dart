@@ -1,3 +1,4 @@
+import '../deliveries/dispatch_ui.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -105,16 +106,117 @@ class _LabState extends State<LabScreen> {
     }
   }
 
+  int page = 0;
+  bool activating = false;
+  String? phone;
+  String get driverName =>
+      data?['drivers']?[data?['me']]?['name'] ?? 'Repartidor';
+  Map<String, dynamic> get enrollment => {
+    'pushStatus': widget.push.status,
+    if (widget.push.deviceId != null) 'device': widget.push.deviceId,
+  };
+  Future<void> activateAlerts() async {
+    if (activating || busy) return;
+    setState(() => activating = true);
+    try {
+      await widget.push.start(requestPermission: true);
+      if (mounted && data != null) await run('join', extra: enrollment);
+    } catch (_) {
+      if (mounted) setState(() => error = 'Reintenta el registro de avisos.');
+    } finally {
+      if (mounted) setState(() => activating = false);
+    }
+  }
+
+  Widget alerts() => Card(
+    child: ListTile(
+      dense: true,
+      leading: Icon(
+        widget.push.deviceId == null
+            ? Icons.notifications_outlined
+            : Icons.notifications_active,
+        color: Colors.deepOrange,
+      ),
+      title: Text(widget.push.description),
+      trailing: widget.push.deviceId != null
+          ? null
+          : TextButton(
+              onPressed: activating || busy ? null : activateAlerts,
+              child: Text(activating ? '…' : 'Activar avisos'),
+            ),
+      subtitle: widget.push.status == 'denied'
+          ? TextButton(
+              onPressed: Geolocator.openAppSettings,
+              child: const Text('Abrir ajustes'),
+            )
+          : null,
+    ),
+  );
+  Future<void> choosePhone() async {
+    String raw = phone ?? '';
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Contacto de prueba'),
+        content: TextFormField(
+          initialValue: raw,
+          keyboardType: TextInputType.phone,
+          onChanged: (v) => raw = v,
+          decoration: const InputDecoration(
+            labelText: 'Celular colombiano',
+            helperText:
+                'Usa tu número o uno autorizado. Las llamadas y mensajes son reales.',
+            helperMaxLines: 4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, raw),
+            child: const Text('Usar número'),
+          ),
+        ],
+      ),
+    );
+    if (value != null && mounted) {
+      setState(() {
+        phone = testPhone(value);
+        error = phone == null ? 'Revisa el número de celular.' : '';
+      });
+    }
+  }
+
+  Map<String, String>? get contact {
+    if (phone == null) return null;
+    String wa(String msg) =>
+        'https://wa.me/$phone?text=${Uri.encodeComponent("PRUEBA · ¡Hola, Cliente de prueba! 👋 Soy $driverName, domiciliario de Tetsu Burger 🍔. Tu pedido ya está listo. $msg")}';
+    return {
+      'tel': 'tel:+$phone',
+      'message': wa(
+        'Estoy encargado de llevártelo. ¿Alguna indicación adicional para encontrar tu dirección?',
+      ),
+      'location': wa(
+        '¿Podrías compartirme tu ubicación por WhatsApp, preferiblemente en tiempo real? ¡Muchas gracias!',
+      ),
+    };
+  }
+
+  bool finished(dynamic j) => ['Entregado', 'Cancelado'].contains(j['stage']);
   Future<void> join() async {
+    if (activating || busy) return;
     code = labCode(field.text);
     if (code == null) {
       setState(() => error = 'Ingresa los seis dígitos.');
       return;
     }
-    await run(
-      'join',
-      extra: {if (widget.push.deviceId != null) 'device': widget.push.deviceId},
-    );
+    if (widget.push.status == 'pending' && widget.code == null) {
+      await activateAlerts();
+    }
+    if (!mounted) return;
+    await run('join', extra: enrollment);
     if (!mounted || data == null) return;
     poll ??= Timer.periodic(const Duration(seconds: 6), (_) => run('read'));
     expiry ??= Timer(
@@ -135,6 +237,9 @@ class _LabState extends State<LabScreen> {
           callback: (_) => run('read'),
         )
         .subscribe();
+    if (widget.code == null && gps == null && mounted && data != null) {
+      await toggleGps();
+    }
   }
 
   void close(String text) {
@@ -150,6 +255,10 @@ class _LabState extends State<LabScreen> {
     channel = null;
     if (mounted) {
       setState(() {
+        page = 0;
+        phone = null;
+        seen.clear();
+        firstSnapshot = true;
         data = null;
         code = null;
         route = null;
@@ -338,42 +447,45 @@ class _LabState extends State<LabScreen> {
           '${(r["distanceMeters"] / 1000).toStringAsFixed(1)} km · ${(r["durationSeconds"] / 60).ceil()} min',
         ),
         SizedBox(
-          height: 240,
-          child: FlutterMap(
-            key: ValueKey(r),
-            options: MapOptions(
-              initialCameraFit: CameraFit.bounds(
-                bounds: LatLngBounds.fromPoints(path),
-                padding: const EdgeInsets.all(20),
+          height: MediaQuery.sizeOf(context).height * .43,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: FlutterMap(
+              key: ValueKey(r),
+              options: MapOptions(
+                initialCameraFit: CameraFit.bounds(
+                  bounds: LatLngBounds.fromPoints(path),
+                  padding: const EdgeInsets.all(20),
+                ),
               ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.tetsuburger.delivery',
+                ),
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: path,
+                      color: const Color(0xff365cff),
+                      strokeWidth: 5,
+                    ),
+                  ],
+                ),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: path.first,
+                      child: const Icon(Icons.my_location, color: Colors.blue),
+                    ),
+                    Marker(
+                      point: path.last,
+                      child: const Icon(Icons.place, color: Colors.red),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.tetsuburger.delivery',
-              ),
-              PolylineLayer(
-                polylines: [
-                  Polyline(
-                    points: path,
-                    color: Colors.deepOrange,
-                    strokeWidth: 5,
-                  ),
-                ],
-              ),
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: path.first,
-                    child: const Icon(Icons.my_location, color: Colors.blue),
-                  ),
-                  Marker(
-                    point: path.last,
-                    child: const Icon(Icons.place, color: Colors.red),
-                  ),
-                ],
-              ),
-            ],
           ),
         ),
         const Text('© OpenStreetMap contributors'),
@@ -399,6 +511,16 @@ class _LabState extends State<LabScreen> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text('${job["qty"]} × ${job["name"]} · ${job["address"]}'),
+            if (route != null && routeJob == job['id'] && action != null)
+              drawRoute(route!),
+            if (action != null && job['driver'] != null)
+              StopCard(
+                name: 'Cliente de prueba',
+                address: job['address'],
+                links: contact,
+                configure: choosePhone,
+                route: busy ? null : () => run('route', job: job),
+              ),
             if (action != null)
               Wrap(
                 spacing: 8,
@@ -413,15 +535,8 @@ class _LabState extends State<LabScreen> {
                           : 'Pedido entregado',
                     ),
                   ),
-                  if (job['driver'] != null)
-                    OutlinedButton(
-                      onPressed: busy ? null : () => run('route', job: job),
-                      child: const Text('Probar ruta'),
-                    ),
                 ],
               ),
-            if (route != null && routeJob == job['id'] && action != null)
-              drawRoute(route!),
           ],
         ),
       ),
@@ -430,20 +545,40 @@ class _LabState extends State<LabScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Modo prueba')),
+    appBar: AppBar(
+      title: Text(data == null ? 'Entrar a prueba' : driverName),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 14),
+          child: Chip(
+            label: Text(
+              'PRUEBA ${code ?? ""}',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+            ),
+            backgroundColor: const Color(0xffffeadb),
+            side: BorderSide.none,
+          ),
+        ),
+      ],
+    ),
+    bottomNavigationBar: data == null
+        ? null
+        : DispatchNav(page, (i) => setState(() => page = i)),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text(
-          'ENSAYO · Sin ventas ni consumo de inventario',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: Colors.deepOrange,
-          ),
-        ),
-        if (busy) const LinearProgressIndicator(),
+        if (page != 1 &&
+            (data == null || page == 2 || widget.push.deviceId == null))
+          alerts(),
+        if (busy && data == null) const LinearProgressIndicator(),
         if (error.isNotEmpty) Text(error),
         if (data == null) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'Al entrar compartes GPS durante el ensayo, incluso en segundo plano. Sal para detenerlo.',
+            ),
+          ),
           TextField(
             controller: field,
             keyboardType: TextInputType.number,
@@ -451,7 +586,7 @@ class _LabState extends State<LabScreen> {
             decoration: const InputDecoration(labelText: 'Código de la sesión'),
           ),
           FilledButton(
-            onPressed: busy ? null : join,
+            onPressed: busy || activating ? null : join,
             child: const Text('Entrar a la prueba'),
           ),
           OutlinedButton.icon(
@@ -459,14 +594,43 @@ class _LabState extends State<LabScreen> {
             icon: const Icon(Icons.qr_code),
             label: const Text('Leer QR'),
           ),
-        ] else ...[
-          Text(
-            'Sesión $code · ${widget.push.deviceId == null ? "Sin avisos push" : "Avisos registrados"}',
+        ] else if (page == 1) ...[
+          const Text('Historial de la sesión'),
+          if (!(data!['jobs'] as List).any(finished))
+            const Text('Aún no hay entregas finalizadas.'),
+          for (final j in data!['jobs'])
+            if (finished(j)) card(j),
+        ] else if (page == 0) ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              Icons.gps_fixed,
+              color: gps == null ? Colors.grey : Colors.teal,
+            ),
+            title: Text(gpsText, style: const TextStyle(fontSize: 13)),
+            trailing: gps == null
+                ? OutlinedButton(
+                    onPressed: toggleGps,
+                    child: const Text('Compartir GPS'),
+                  )
+                : null,
           ),
-          SwitchListTile(
+          if ((data!['jobs'] as List).every(finished))
+            const Text('Esperando pedidos…'),
+          for (final j in data!['jobs'])
+            if (!finished(j)) card(j),
+        ] else ...[
+          ListTile(
+            title: const Text('Contacto de prueba'),
+            subtitle: Text(phone ?? 'Solo durante esta sesión'),
+            onTap: choosePhone,
+            trailing: const Icon(Icons.edit_outlined),
+          ),
+          ListTile(
             title: Text(gpsText),
-            value: gps != null,
-            onChanged: (_) => toggleGps(),
+            subtitle: const Text(
+              'El GPS continúa en segundo plano hasta salir de la prueba.',
+            ),
           ),
           Wrap(
             spacing: 8,
@@ -503,9 +667,7 @@ class _LabState extends State<LabScreen> {
               ),
             ],
           ),
-          if ((data!['jobs'] as List).isEmpty)
-            const Text('Esperando pedidos de prueba…'),
-          for (final j in data!['jobs']) card(j),
+
           OutlinedButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Salir de la prueba'),

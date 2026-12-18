@@ -109,6 +109,7 @@ export function useLab(role: LabRole, db?: SupabaseClient, token?: string) {
     [role, token],
   );
   const session = view?.id;
+  const monitoring = role==="admin" && !!view && Object.keys(view.drivers).length>0;
   useEffect(() => {
     if (!session) return;
     const load = () => {
@@ -131,7 +132,7 @@ export function useLab(role: LabRole, db?: SupabaseClient, token?: string) {
       });
     const timer = setInterval(
       load,
-      role === "admin" ? 2500 : role === "guest" ? 4000 : 6000,
+      monitoring ? 1000 : role === "admin" ? 2500 : role === "guest" ? 4000 : 6000,
     );
     window.addEventListener("online", load);
     document.addEventListener("visibilitychange", load);
@@ -141,7 +142,7 @@ export function useLab(role: LabRole, db?: SupabaseClient, token?: string) {
       document.removeEventListener("visibilitychange", load);
       if (channel && db) void db.removeChannel(channel);
     };
-  }, [run, session, db, role]);
+  }, [run, session, db, role, monitoring]);
   const act = (
     action: string,
     j: LabJob,

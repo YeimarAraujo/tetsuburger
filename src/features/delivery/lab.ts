@@ -28,6 +28,9 @@ export type LabDriver = {
   uid?: string;
   device?: string;
   alerts: boolean;
+  queuedNotice?: string;
+  noticeJob?:string;
+  pushStatus?: "pending" | "denied" | "registration-error" | "missing-config" | "registered";
   sound?: string;
   gps?: string;
   notice?: string;
@@ -112,7 +115,7 @@ export function transition(
     j.stage = "En camino";
   else if (
     action === "deliver" &&
-    j.driver === actor &&
+    !!j.driver && (admin || j.driver === actor) &&
     j.stage === "En camino"
   )
     j.stage = "Entregado";
