@@ -31,13 +31,17 @@ const PRINT_MM = PAPER_MM === 80 ? 72 : 48; // área imprimible en mm
 const PAD = 12;
 const MAX = W - PAD * 2;
 
+// Cambia a true cuando el logo ya esté arreglado para que vuelva a salir en la comanda.
+const SHOW_LOGO = false;
+
 const LOGO_SRC = "/images/g1.webp";
 // 0–255: sube el número para que salga MÁS negro, bájalo para que salga más claro.
 const LOGO_THRESHOLD = 170;
 let logoPromise: Promise<HTMLImageElement | undefined> | null = null;
 
-/** Carga el logo una sola vez. Si falla, la comanda sale sin logo. */
+/** Carga el logo una sola vez. Si falla o está desactivado, la comanda sale sin logo. */
 export function loadLogo() {
+  if (!SHOW_LOGO) return Promise.resolve(undefined);
   logoPromise ??= new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -46,7 +50,6 @@ export function loadLogo() {
   });
   return logoPromise;
 }
-
 function cashToCollect(order: BoardOrder) {
   if (order.payment_method === "TRANSFERENCIA") return 0;
   if (order.payment_method === "MIXTO") return Number(order.cash_amount ?? 0);
