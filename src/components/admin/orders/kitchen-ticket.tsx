@@ -4,128 +4,272 @@ import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { addonLabel } from "@/lib/addons";
-import { formatOrderNumber } from "@/lib/format";
+import { formatCOP, formatOrderNumber } from "@/lib/format";
+import { lineUnitValue } from "@/lib/order-edit";
+import { paymentLabel } from "@/lib/payments";
 import type { BoardOrder } from "./orders-board";
 
 import { useState, useEffect, useRef } from "react";
 import { getOrderConsumptionBreakdown } from "@/features/orders/consumption-actions";
-type Mode = "Cocina" | "Despacho";
+
+// Se conserva "Cocina"/"Despacho" para no romper otros usos (modo práctica),
+// pero ahora hay UNA sola comanda: el parámetro ya no cambia el contenido.
+type Mode = "Cocina" | "Despacho" | "Comanda";
+
+type Line = {
+  text: string;
+  size: number;
+  right?: string; // precio alineado a la derecha
+  invert?: boolean; // texto blanco sobre franja negra
+  center?: boolean;
+};
+
+// Ancho del papel de tu impresora térmica: 58 o 80 (mm). Cámbialo aquí.
+const PAPER_MM = 58 as 58 | 80;
+const W = PAPER_MM === 80 ? 576 : 384; // píxeles a 203 dpi (área imprimible)
+const PRINT_MM = PAPER_MM === 80 ? 72 : 48; // área imprimible en mm
+const PAD = 12;
+const MAX = W - PAD * 2;
+
+const LOGO_SRC = "/images/g1.webp";
+// 0–255: sube el número para que salga MÁS negro, bájalo para que salga más claro.
+const LOGO_THRESHOLD = 170;
+let logoPromise: Promise<HTMLImageElement | undefined> | null = null;
+
+/** Carga el logo una sola vez. Si falla, la comanda sale sin logo. */
+export function loadLogo() {
+  logoPromise ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(undefined);
+    img.src = LOGO_SRC;
+  });
+  return logoPromise;
+}
+
+function cashToCollect(order: BoardOrder) {
+  if (order.payment_method === "TRANSFERENCIA") return 0;
+  if (order.payment_method === "MIXTO") return Number(order.cash_amount ?? 0);
+  return Number(order.total);
+}
+
 export function ticket(
   order: BoardOrder,
-  mode: Mode,
+  _mode: Mode,
   changes: string[],
   courier?: string,
+  logo?: HTMLImageElement,
 ) {
   const canvas = document.createElement("canvas");
-  canvas.width = 384;
+  canvas.width = W;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas");
-  const lines: { text: string; size: number }[] = [];
-  function add(text: string, size = 22) {
+  const lines: Line[] = [];
+
+  function add(
+    text: string,
+    size = 22,
+    opts: { right?: string; invert?: boolean; center?: boolean } = {},
+  ) {
     if (!ctx) return;
     ctx.font = "bold " + size + "px Arial";
+    const rightW = opts.right ? ctx.measureText(opts.right).width + 12 : 0;
+    const max = MAX - rightW;
+    const pieces: string[] = [];
     let line = "";
     for (const word of text.trim().split(/\s+/)) {
-      if (line && ctx.measureText(line + " " + word).width > 358) {
-        lines.push({ text: line, size });
+      if (line && ctx.measureText(line + " " + word).width > max) {
+        pieces.push(line);
         line = "";
       }
       if (line) line += " ";
       for (const ch of word) {
-        if (ctx.measureText(line + ch).width > 358) {
-          lines.push({ text: line, size });
+        if (ctx.measureText(line + ch).width > max) {
+          pieces.push(line);
           line = "";
         }
         line += ch;
       }
     }
-    lines.push({ text: line, size });
-  }
-  if (order.origin === "PRUEBA") add("PRUEBA · NO PREPARAR", 28);
-  add("TETSU BURGER", 28);
-  add(
-    mode.toUpperCase() +
-      " " +
-      (order.origin === "PRUEBA"
-        ? order.id
-        : formatOrderNumber(order.order_number)),
-    32,
-  );
-  add(
-    (order.delivery_type === "DOMICILIO"
-      ? "Domicilio"
-      : order.delivery_type === "LOCAL"
-        ? "Local"
-        : "Recogida") +
-      " · " +
-      new Date(order.created_at).toLocaleString("es-CO", {
-        timeZone: "America/Bogota",
-        dateStyle: "short",
-        timeStyle: "short",
+    pieces.push(line);
+    pieces.forEach((p, i) =>
+      lines.push({
+        text: p,
+        size,
+        invert: opts.invert,
+        center: opts.center,
+        // el precio va en la última línea del producto
+        right: i === pieces.length - 1 ? opts.right : undefined,
       }),
+    );
+  }
+  const divider = () => add("________________________", 20);
+
+  const isDelivery = order.delivery_type === "DOMICILIO";
+  const num = order.origin === "PRUEBA" ? order.id : formatOrderNumber(order.order_number);
+
+  /* ── Encabezado ── */
+  if (order.origin === "PRUEBA") add("PRUEBA · NO PREPARAR", 28);
+  add("TETSU BURGER", 28, { center: true });
+  add("COMANDA " + num, 28, { center: true });
+  add(
+    (isDelivery ? "Domicilio" : order.delivery_type === "LOCAL" ? "Local" : "Recogida") +
+    " · " +
+    new Date(order.created_at).toLocaleString("es-CO", {
+      timeZone: "America/Bogota",
+      dateStyle: "short",
+      timeStyle: "short",
+    }),
     19,
+    { center: true },
   );
-  const contact = () => {
-    add(order.customer_name, 28);
-    add(order.customer_phone || "Sin teléfono", 26);
-    if (order.delivery_type === "DOMICILIO") {
-      add(order.customer_address || "Falta dirección", 24);
-      add("Domi: " + (courier || "Por asignar"));
-    }
-  };
-  if (mode === "Despacho") contact();
+
+  add(" ", 8);
+  // Transferencia: pequeña y normal. Efectivo y mixto: grande en franja negra.
+  if (order.payment_method === "TRANSFERENCIA")
+    add("Pago: " + paymentLabel(order.payment_method), 20, { center: true });
+  else
+    add(paymentLabel(order.payment_method).toUpperCase(), 44, {
+      invert: true,
+      center: true,
+    });
+  if (order.payment_method === "MIXTO") {
+    add("Efectivo", 24, { right: formatCOP(Number(order.cash_amount ?? 0)) });
+    add("Transferencia", 24, {
+      right: formatCOP(Number(order.transfer_amount ?? 0)),
+    });
+  }
+  const cash = cashToCollect(order);
+  // Transferencia: sin línea de cobro, solo se muestra el medio de pago.
+  if (cash > 0)
+    add("COBRAR EFECTIVO: " + formatCOP(cash), 28, { center: true });
+
+  /* ── Cliente / entrega ── */
+  divider();
+  add(order.customer_name, 18);
+  add(order.customer_phone || "Sin teléfono", 18);
+  if (isDelivery) {
+    add(order.customer_address || "Falta dirección", 18);
+    add("Domiciliario: " + (courier || "Por asignar"), 18);
+  }
+  divider();
+
+  /* ── Productos con precio ── */
   for (const item of order.items ?? []) {
-    add("________________________", 20);
+    const lineTotal = item.is_gift ? 0 : lineUnitValue(item) * item.quantity;
     add(
-      item.quantity +
-        " x " +
-        item.product_name +
-        (item.is_gift ? " (regalo)" : ""),
-      26,
+      item.quantity + " x " + item.product_name + (item.is_gift ? " (regalo)" : ""),
+      20,
+      { right: item.is_gift ? "Regalo" : formatCOP(lineTotal) },
     );
     for (const a of item.order_item_addons ?? [])
       add(
         "+ " +
-          addonLabel({
-            id: a.addon_id ?? a.addon_name,
-            name: a.addon_name,
-            price: a.addon_price,
-            quantity: a.quantity,
-            target: a.target as "EACH" | "HAMBURGUESA" | "PERRO" | undefined,
-          }),
+        addonLabel({
+          id: a.addon_id ?? a.addon_name,
+          name: a.addon_name,
+          price: a.addon_price,
+          quantity: a.quantity,
+          target: a.target as "EACH" | "HAMBURGUESA" | "PERRO" | undefined,
+        }),
+        20,
       );
   }
+
+  /* ── Ajustes de insumos (sin tomate, etc.) ── */
   if (changes.length) {
+    divider();
     add("AJUSTES DEL PEDIDO");
     changes.forEach((x) => add(x));
   }
   if (order.notes) {
-    add("________________________", 20);
+    divider();
     add("NOTA: " + order.notes);
   }
-  add(" ", 15);
-  if (mode === "Cocina") contact();
-  add("Comanda interna · No es factura", 18);
-  const height = lines.reduce((n, l) => n + l.size + 9, 30);
+
+  /* ── Totales ── */
+  divider();
+  add("Subtotal", 22, { right: formatCOP(Number(order.subtotal)) });
+  if (isDelivery)
+    add("Domicilio", 22, {
+      right:
+        Number(order.delivery_fee) > 0
+          ? formatCOP(Number(order.delivery_fee))
+          : order.delivery_fee_pending
+            ? "Por definir"
+            : "Gratis",
+    });
+  const adj = Number(order.final_adjustment ?? 0);
+  if (adj !== 0)
+    add("Ajuste", 22, { right: (adj > 0 ? "- " : "+ ") + formatCOP(Math.abs(adj)) });
+  add("TOTAL", 30, { right: formatCOP(Number(order.total)) });
+
+  add(" ", 12);
+  add("Comanda interna · No es factura", 18, { center: true });
+
+  /* ── Dibujo ── */
+  // Logo arriba, centrado (máx. 160 × 150 px, proporción original).
+  const scale = logo ? Math.min(160 / logo.naturalWidth, 150 / logo.naturalHeight) : 0;
+  const logoW = logo ? Math.round(logo.naturalWidth * scale) : 0;
+  const logoH = logo ? Math.round(logo.naturalHeight * scale) : 0;
+  const logoSpace = logo ? logoH + 10 : 0;
+
+  const height = lines.reduce((n, l) => n + l.size + 9, 30) + logoSpace;
   if (height > 16000) throw new Error("Comanda demasiado larga");
   canvas.height = height;
   ctx.fillStyle = "white";
-  ctx.fillRect(0, 0, 384, height);
-  ctx.fillStyle = "black";
+  ctx.fillRect(0, 0, W, height);
   let y = 12;
-  for (const line of lines) {
-    ctx.font = "bold " + line.size + "px Arial";
-    ctx.fillText(line.text, 12, y + line.size);
-    y += line.size + 9;
+  if (logo) {
+    // Logo en negro puro (sin grises), ideal para impresora térmica.
+    const tmp = document.createElement("canvas");
+    tmp.width = logoW;
+    tmp.height = logoH;
+    const t = tmp.getContext("2d", { willReadFrequently: true });
+    if (t) {
+      t.fillStyle = "white";
+      t.fillRect(0, 0, logoW, logoH);
+      t.drawImage(logo, 0, 0, logoW, logoH); // el fondo transparente queda blanco
+      const img = t.getImageData(0, 0, logoW, logoH);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const v = lum < LOGO_THRESHOLD ? 0 : 255; // oscuro → negro, claro → blanco
+        d[i] = d[i + 1] = d[i + 2] = v;
+        d[i + 3] = 255;
+      }
+      t.putImageData(img, 0, 0);
+      ctx.drawImage(tmp, (W - logoW) / 2, y);
+    }
+    y += logoSpace;
   }
+  for (const l of lines) {
+    ctx.font = "bold " + l.size + "px Arial";
+    if (l.invert) {
+      ctx.fillStyle = "black";
+      ctx.fillRect(0, y - 2, W, l.size + 12);
+      ctx.fillStyle = "white";
+    } else ctx.fillStyle = "black";
+    if (l.center) {
+      ctx.textAlign = "center";
+      ctx.fillText(l.text, W / 2, y + l.size);
+    } else {
+      ctx.textAlign = "left";
+      ctx.fillText(l.text, PAD, y + l.size);
+    }
+    if (l.right) {
+      ctx.textAlign = "right";
+      ctx.fillText(l.right, W - PAD, y + l.size);
+    }
+    y += l.size + 9;
+  }
+  ctx.textAlign = "left";
+
   const raw = atob(canvas.toDataURL("image/png").split(",")[1]);
   if (!raw) throw new Error("PNG");
   return new File(
     [Uint8Array.from(raw, (c) => c.charCodeAt(0))],
-    mode +
-      "-" +
-      (order.origin === "PRUEBA" ? order.id : order.order_number) +
-      ".png",
+    "Comanda-" + (order.origin === "PRUEBA" ? order.id : order.order_number) + ".png",
     { type: "image/png" },
   );
 }
@@ -161,11 +305,12 @@ export function KitchenTicket({
     !order.items?.length
   )
     return null;
-  async function open(mode: Mode) {
+  async function open() {
     setBusy(true);
     try {
+      const logo = await loadLogo();
       if (order.origin === "PRUEBA") {
-        const image = ticket(order, mode, practiceChanges ?? [], courier);
+        const image = ticket(order, "Comanda", practiceChanges ?? [], courier, logo);
         setPreview({ image, url: URL.createObjectURL(image) });
         return;
       }
@@ -173,7 +318,7 @@ export function KitchenTicket({
       if (!info.items) throw Error();
       const image = ticket(
         order,
-        mode,
+        "Comanda",
         info.items
           .filter((x) => x.overrideQty !== null)
           .map((x) =>
@@ -182,6 +327,7 @@ export function KitchenTicket({
               : x.name + " · " + x.overrideQty + " " + x.unit + " en total",
           ),
         courier,
+        logo,
       );
       setPreview({ image, url: URL.createObjectURL(image) });
     } catch {
@@ -212,7 +358,9 @@ export function KitchenTicket({
     if (!win) return toast.error("Permite ventanas emergentes para imprimir.");
     const style = win.document.createElement("style");
     style.textContent =
-      "@page{margin:0} body{margin:0} img{width:48mm;max-width:100%;display:block;margin:auto}";
+      "@page{size:" + PAPER_MM + "mm auto;margin:0} " +
+      "html,body{margin:0;padding:0;width:" + PAPER_MM + "mm} " +
+      "img{width:" + PRINT_MM + "mm;display:block;margin:0 auto}";
     win.document.head.append(style);
     const img = win.document.createElement("img");
     img.onload = () => win.print();
@@ -221,18 +369,15 @@ export function KitchenTicket({
   }
   return (
     <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
-      {(["Cocina", "Despacho"] as const).map((m) => (
-        <Button
-          key={m}
-          type="button"
-          className="flex-1"
-          disabled={busy}
-          onClick={() => open(m)}
-        >
-          <Printer className="size-4" />
-          {busy ? "…" : m}
-        </Button>
-      ))}
+      <Button
+        type="button"
+        className="flex-1"
+        disabled={busy}
+        onClick={() => void open()}
+      >
+        <Printer className="size-4" />
+        {busy ? "…" : "Comanda"}
+      </Button>
       <dialog
         ref={dialog}
         aria-label="Vista previa de comanda"

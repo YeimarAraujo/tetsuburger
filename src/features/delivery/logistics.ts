@@ -16,16 +16,16 @@ export function contact(
     (recipient.trim() || "cliente") +
     "! 👋 Soy " +
     driver.trim() +
-    ", domiciliario de Tetsu Burger 🍔. Tu pedido ya está listo";
+    ", domiciliario de Tetsu Burger 🍔.";
   const wa = (end: string) =>
     "https://wa.me/" + number + "?text=" + encodeURIComponent(prefix + end);
   return {
     tel: "tel:+" + number,
     message: wa(
-      " y estoy encargado de llevártelo. Si tienes alguna indicación adicional para encontrar tu dirección, puedes enviármela por aquí. ¡Gracias por pedir con nosotros!",
+      "Si tienes alguna indicación adicional para encontrar tu dirección, puedes enviármela por aquí. ¡Gracias por pedir con nosotros!",
     ),
     location: wa(
-      ". ¿Podrías compartirme tu ubicación por WhatsApp, preferiblemente en tiempo real, para llegar con mayor precisión y entregarte tu pedido lo antes posible? ¡Muchas gracias!",
+      "¿Podrías compartirme tu ubicación, preferiblemente en tiempo real, para llegar con mayor precisión y entregarte tu pedido lo antes posible? ¡Muchas gracias!",
     ),
   };
 }
@@ -82,10 +82,10 @@ export function distance(
 export function duration(job: Phase) {
   return job.departed_at && job.handed_at
     ? Math.max(
-        0,
-        Math.round(
-          (Date.parse(job.handed_at) - Date.parse(job.departed_at)) / 1000,
-        ),
-      )
+      0,
+      Math.round(
+        (Date.parse(job.handed_at) - Date.parse(job.departed_at)) / 1000,
+      ),
+    )
     : null;
 }

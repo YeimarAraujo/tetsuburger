@@ -106,7 +106,7 @@ export async function GET(request: NextRequest) {
     ["", "", "", "", "TOTAL", String(totalH), String(totalP), "", money(total), money(totalCash), money(totalTransfer)].join(";")
   );
 
-  const csv = "﻿" + lines.join("\r\n");
+  const csv = lines.join("\r\n");
 
   return new NextResponse(csv, {
     status: 200,

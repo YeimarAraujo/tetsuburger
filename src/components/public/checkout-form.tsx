@@ -257,7 +257,7 @@ export function CheckoutForm({
         try { sessionStorage.setItem(`checkout:${signature}`, attempt.id); } catch { /* El intento sigue disponible en memoria si el navegador bloquea el almacenamiento. */ }
       }
       result = await placeOrder({
-        ...customer, checkout_attempt: attempt.id, delivery_pin:isDelivery?point:undefined,
+        ...customer, checkout_attempt: attempt.id, delivery_pin: isDelivery ? point : undefined,
         delivery_quote: isDelivery ? quote?.quoteId : undefined,
       }, payloadItems);
       if (result.confirmationToken) {
@@ -408,43 +408,52 @@ export function CheckoutForm({
             />
 
             {isDelivery && (
-              <BarrioSelect value={barrio} onChange={(nombre) => {
-                setBarrio(nombre);
-                setPoint(undefined);
-                resetQuote();
-              }} />
-            )}
-            <Field
-              id="customer_address"
-              label={isDelivery ? "Dirección de domicilio" : "Dirección"}
-              required={isDelivery}
-              optional={!isDelivery}
-              error={errors.customer_address}
-            >
-              <Input
-                id="customer_address"
-                name="customer_address"
-                autoComplete="street-address"
-                placeholder={
-                  isDelivery
-                    ? "Calle 00 #00-00, apto/torre"
-                    : "Solo si quieres dejar una referencia"
-                }
-                required={isDelivery}
-                maxLength={isDelivery && barrio ? 200 - direccionConBarrio("", barrio).length : 200}
-                aria-invalid={Boolean(errors.customer_address)}
-                aria-describedby={errors.customer_address ? "customer_address-error" : undefined}
-                value={address}
-                onChange={(event) => {
-                  setAddress(event.target.value);
-                  setPoint(undefined);
-                  resetQuote();
-                  clearError("customer_address");
-                }}
-              />
-            </Field>
+              <>
+                <BarrioSelect
+                  value={barrio}
+                  onChange={(nombre) => {
+                    setBarrio(nombre);
+                    setPoint(undefined);
+                    resetQuote();
+                  }}
+                />
 
-            {isDelivery && (
+                <Field
+                  id="customer_address"
+                  label="Dirección de domicilio"
+                  required
+                  error={errors.customer_address}
+                >
+                  <Input
+                    id="customer_address"
+                    name="customer_address"
+                    autoComplete="street-address"
+                    placeholder="Calle 00 #00-00, apto/torre"
+                    required
+                    maxLength={
+                      barrio
+                        ? 200 - direccionConBarrio("", barrio).length
+                        : 200
+                    }
+                    aria-invalid={Boolean(errors.customer_address)}
+                    aria-describedby={
+                      errors.customer_address
+                        ? "customer_address-error"
+                        : undefined
+                    }
+                    value={address}
+                    onChange={(event) => {
+                      setAddress(event.target.value);
+                      setPoint(undefined);
+                      resetQuote();
+                      clearError("customer_address");
+                    }}
+                  />
+                </Field>
+              </>
+            )}
+
+            {/* {isDelivery && (
               <div className="space-y-3 rounded-xl border bg-muted/30 p-4">
                 <p className="text-xs text-muted-foreground">Comparte tu ubicación si estás en la dirección de entrega.</p>
                 <div className="flex flex-wrap gap-2">
@@ -488,7 +497,7 @@ export function CheckoutForm({
                     : `Domicilio cotizado en ${formatCOP(quote.fee)}.`))}
                 </div></>}
               </div>
-            )}
+            )} */}
 
             <Field id="notes" label="Nota para el pedido" optional>
               <Textarea

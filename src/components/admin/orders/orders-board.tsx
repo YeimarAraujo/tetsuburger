@@ -63,7 +63,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import {phaseLabel,type Phase} from "@/features/delivery/logistics";
+import { phaseLabel, type Phase } from "@/features/delivery/logistics";
 import { KitchenTicket } from "./kitchen-ticket";
 import { CourierAssignment } from "@/components/admin/orders/courier-assignment";
 import type { CourierOption } from "@/features/couriers/types";
@@ -86,12 +86,12 @@ export interface BoardOrder {
   delivery_subsidy?: number | null;
   delivery_fee_retained: boolean;
   courier_id?: string | null;
-  delivery_assignments?:(Phase&{status:string})[];
+  delivery_assignments?: (Phase & { status: string })[];
   courier_external?: boolean;
   delivery_external_provider?: string | null;
   delivery_external_cost?: number | null;
   delivery_offer_open?: boolean;
-  driver_handoff_at?:string|null;
+  driver_handoff_at?: string | null;
   courier_rate?: number | null;
   /** Domicilio gratis por promoción. */
   free_delivery?: boolean;
@@ -263,10 +263,10 @@ export function OrdersBoard({
 
     const channel = supabase
       .channel("orders-board")
-      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"delivery_assignments"},async event=>{
-        if(!["ASSIGNED","COMPLETED"].includes(event.new.status))return;
-        const detail=await fetchOrderDetail(supabase,event.new.order_id);
-        if(detail)upsertOrder(detail);
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "delivery_assignments" }, async event => {
+        if (!["ASSIGNED", "COMPLETED"].includes(event.new.status)) return;
+        const detail = await fetchOrderDetail(supabase, event.new.order_id);
+        if (detail) upsertOrder(detail);
       })
       .on(
         "postgres_changes",
@@ -295,7 +295,7 @@ export function OrdersBoard({
               detail.status !== (payload.old as { status?: OrderStatus }).status
             ) {
               toast.info(
-                `Pedido ${formatOrderNumber(detail.order_number)} → ${detail.driver_handoff_at && detail.status==="EN_CAMINO"?"Entregado · Recaudo pendiente":ORDER_STATUS_META[detail.status].label}`
+                `Pedido ${formatOrderNumber(detail.order_number)} → ${detail.driver_handoff_at && detail.status === "EN_CAMINO" ? "Entregado · Recaudo pendiente" : ORDER_STATUS_META[detail.status].label}`
               );
             }
           }
@@ -393,8 +393,7 @@ export function OrdersBoard({
       const detail = await fetchOrderDetail(supabase, order.id);
       if (detail) upsertOrder(detail);
       toast.info(
-        `Pedido ${formatOrderNumber(order.order_number)} volvió a ${
-          result.status ? ORDER_STATUS_META[result.status].label : "su estado anterior"
+        `Pedido ${formatOrderNumber(order.order_number)} volvió a ${result.status ? ORDER_STATUS_META[result.status].label : "su estado anterior"
         }`
       );
     });
@@ -529,10 +528,10 @@ export function OrdersBoard({
     return products.filter((p) => p.name.toLowerCase().includes(q));
   }, [products, addItemSearch]);
 
-  const handed = orders.filter(o=>o.status==="EN_CAMINO" && o.driver_handoff_at && o.courier_id);
+  const handed = orders.filter(o => o.status === "EN_CAMINO" && o.driver_handoff_at && o.courier_id);
   const counts = useMemo(() => {
     const map = Object.fromEntries(BOARD_COLUMNS.map((s) => [s, 0])) as Record<OrderStatus, number>;
-    for (const o of orders) if (!(o.status==="EN_CAMINO" && o.driver_handoff_at && o.courier_id)) map[o.status] = (map[o.status] ?? 0) + 1;
+    for (const o of orders) if (!(o.status === "EN_CAMINO" && o.driver_handoff_at && o.courier_id)) map[o.status] = (map[o.status] ?? 0) + 1;
     return map;
   }, [orders]);
 
@@ -605,14 +604,14 @@ export function OrdersBoard({
         })}
       </div>
 
-      {handed.length>0 && <section aria-label="Entregados pendientes de recaudo" className="space-y-2 rounded-2xl border bg-card p-4">
+      {handed.length > 0 && <section aria-label="Entregados pendientes de recaudo" className="space-y-2 rounded-2xl border bg-card p-4">
         <h2 className="text-sm font-semibold">Entregados · Recaudo pendiente ({handed.length})</h2>
-        {handed.map(o=><div key={o.id} className="flex flex-wrap items-center gap-3 border-t pt-2 text-sm">
+        {handed.map(o => <div key={o.id} className="flex flex-wrap items-center gap-3 border-t pt-2 text-sm">
           <Badge className="bg-emerald-700 text-white">Entregado</Badge>
           <strong>{formatOrderNumber(o.order_number)} · {o.customer_name}</strong>
-          <span>{couriers?.find(c=>c.id===o.courier_id)?.name} · {new Date(o.driver_handoff_at!).toLocaleTimeString("es-CO",{timeZone:"America/Bogota",hour:"2-digit",minute:"2-digit"})}</span>
+          <span>{couriers?.find(c => c.id === o.courier_id)?.name} · {new Date(o.driver_handoff_at!).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour: "2-digit", minute: "2-digit" })}</span>
           <span className="font-semibold tabular-nums">{formatCOP(courierCashCollected(o))}</span>
-          <Button className="ml-auto" size="sm" disabled={pendingIds.has(o.id)} onClick={()=>handleAdvance(o,"ENTREGADO")}>Confirmar recaudo</Button>
+          <Button className="ml-auto" size="sm" disabled={pendingIds.has(o.id)} onClick={() => handleAdvance(o, "ENTREGADO")}>Confirmar recaudo</Button>
         </div>)}
       </section>}
       {/* Columnas */}
@@ -676,7 +675,7 @@ export function OrdersBoard({
       <Dialog open={!!deliveryTarget} onOpenChange={(open) => { if (!open) setDeliveryTarget(null); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{deliveryTarget?.driver_handoff_at?"Confirmar recaudo":"Confirmar entrega"}</DialogTitle>
+            <DialogTitle>{deliveryTarget?.driver_handoff_at ? "Confirmar recaudo" : "Confirmar entrega"}</DialogTitle>
             <DialogDescription>
               {deliveryTarget && courierCashCollected(deliveryTarget) > 0
                 ? "Confirma solo cuando la caja haya recibido todo el efectivo del pedido."
@@ -697,7 +696,7 @@ export function OrdersBoard({
                 )}
               </div>
               <DialogFooter>
-                <Button disabled={pendingIds.has(deliveryTarget.id)}>{deliveryTarget.driver_handoff_at?"Confirmar recaudo":"Confirmar entrega"}</Button>
+                <Button disabled={pendingIds.has(deliveryTarget.id)}>{deliveryTarget.driver_handoff_at ? "Confirmar recaudo" : "Confirmar entrega"}</Button>
               </DialogFooter>
             </form>
           )}
@@ -1152,7 +1151,7 @@ function OrderCard({
         </p>
       ) : null}
 
-      <KitchenTicket order={order} courier={order.courier_external?order.delivery_external_provider??"Externo":couriers?.find(c=>c.id===order.courier_id)?.name}/>
+      <KitchenTicket order={order} courier={order.courier_external ? order.delivery_external_provider ?? "Externo" : couriers?.find(c => c.id === order.courier_id)?.name} />
       {/* Cobro */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
         <div className="min-w-0">
@@ -1171,9 +1170,9 @@ function OrderCard({
             <p className="text-xs text-muted-foreground">
               {order.delivery_fee_pending ? "Domicilio por definir · editar cobro" :
                 order.delivery_subsidy != null ? `Domicilio gratis · Tetsu cubre ${formatCOP(order.delivery_subsidy)}` :
-                order.free_delivery ? "Domicilio gratis · definir pago del repartidor" : Number(order.delivery_fee) > 0
-                ? `Incluye domicilio ${formatCOP(Number(order.delivery_fee))}`
-                : "Sin cargo de domicilio"}
+                  order.free_delivery ? "Domicilio gratis · definir pago del repartidor" : Number(order.delivery_fee) > 0
+                    ? `Incluye domicilio ${formatCOP(Number(order.delivery_fee))}`
+                    : "Sin cargo de domicilio"}
             </p>
           ) : null}
           {order.payment_method === "MIXTO" ? (
@@ -1216,10 +1215,10 @@ function OrderCard({
         </button>
       ) : null}
 
-      {isDelivery&&<div className="flex flex-wrap items-center gap-2 rounded-xl bg-orange-500/10 p-3 text-sm font-medium">
-        <Badge variant="secondary">{order.driver_handoff_at ? "Entregado" : phaseLabel(order.delivery_assignments?.find(j=>j.status==="ASSIGNED"),order.status,order.courier_external)}</Badge>
-        {order.courier_id&&<span>Domi · {couriers?.find(c=>c.id===order.courier_id)?.name??"Asignado"}</span>}
-        {order.driver_handoff_at&&order.status==="EN_CAMINO"&&<strong>Entregado al cliente · Confirmar recaudo en caja</strong>}
+      {isDelivery && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-orange-500/10 p-3 text-sm font-medium">
+        <Badge variant="secondary">{order.driver_handoff_at ? "Entregado" : phaseLabel(order.delivery_assignments?.find(j => j.status === "ASSIGNED"), order.status, order.courier_external)}</Badge>
+        {order.courier_id && <span>Domiciliario · {couriers?.find(c => c.id === order.courier_id)?.name ?? "Asignado"}</span>}
+        {order.driver_handoff_at && order.status === "EN_CAMINO" && <strong>Entregado al cliente · Confirmar recaudo en caja</strong>}
       </div>}
       {isDelivery && !order.driver_handoff_at && couriers && (
         <CourierAssignment key={`${order.courier_id ?? order.courier_external}-${order.courier_rate}-${order.delivery_external_provider}-${order.delivery_external_cost}`}
@@ -1277,7 +1276,7 @@ function OrderCard({
             disabled={pending}
           >
             {pending ? <Loader2 className="size-4 animate-spin" /> : null}
-            {next==="ENTREGADO" && isDelivery ? (order.driver_handoff_at?"Confirmar recaudo":"Marcar entregado") : ADVANCE_LABEL[next] ?? ORDER_STATUS_META[next].label}
+            {next === "ENTREGADO" && isDelivery ? (order.driver_handoff_at ? "Confirmar recaudo" : "Marcar entregado") : ADVANCE_LABEL[next] ?? ORDER_STATUS_META[next].label}
           </Button>
         ) : null}
       </footer>

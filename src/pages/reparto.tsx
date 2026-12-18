@@ -10,6 +10,15 @@ import {
   Route,
   History as Clock,
   UserRound,
+  Bell,
+  LogOut,
+  FlaskConical,
+  RefreshCw,
+  Navigation,
+  Wallet,
+  Power,
+  Satellite,
+  PackageCheck,
 } from "lucide-react";
 import Head from "next/head";
 import Image from "next/image";
@@ -61,6 +70,16 @@ type Job = {
   pending_cash?: boolean;
 };
 const money = (n: number) => "$ " + n.toLocaleString("es-CO");
+const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
+
+/** La clave VAPID llega en base64url; el navegador la necesita como bytes. */
+function vapidKey(key: string) {
+  const padded = (key + "=".repeat((4 - (key.length % 4)) % 4))
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  const raw = atob(padded);
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0)) as BufferSource;
+}
 
 async function api<T>(token: string, path: string, body?: object): Promise<T> {
   const controller = new AbortController();
@@ -133,8 +152,8 @@ function Tracking({ job, token }: { job: Job; token: string }) {
                     : undefined,
                 heading:
                   coords.heading !== null &&
-                  coords.heading >= 0 &&
-                  coords.heading < 360
+                    coords.heading >= 0 &&
+                    coords.heading < 360
                     ? coords.heading
                     : undefined,
                 capturedAt: new Date(timestamp).toISOString(),
@@ -170,11 +189,28 @@ function Tracking({ job, token }: { job: Job; token: string }) {
   }, [enabled, job.id, job.version, token]);
   return (
     <>
-      {!enabled && <button onClick={()=>{setNote("");setEnabled(true)}}>Reintentar GPS</button>}
-      <small>
-        GPS de turno con la app visible. Se pausa al abrir otra app.
-      </small>
-      <small role="status">{note}</small>
+      <span className={cx(styles.chip, enabled ? styles.chipLive : styles.chipWarn)}>
+        <Satellite size={14} />
+        {enabled ? "GPS activo" : "GPS pausado"}
+      </span>
+      {!enabled && (
+        <button
+          className={styles.btnSoft}
+          style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }}
+          onClick={() => {
+            setNote("");
+            setEnabled(true);
+          }}
+        >
+          Reintentar GPS
+        </button>
+      )}
+      {note && (
+        <small role="status" style={{ width: "100%" }}>
+          {note} · El GPS funciona con la app visible y se pausa al abrir otra
+          app.
+        </small>
+      )}
     </>
   );
 }
@@ -212,21 +248,32 @@ function RideMap({ job, token }: { job: Job; token: string }) {
   const address = encodeURIComponent(job.address + ", Valledupar, Colombia");
   return (
     <>
-      {route?.pickupAddress && <small>Recogida · {route.pickupAddress}</small>}
+      {route?.pickupAddress && (
+        <div className={styles.row}>
+          <MapPin size={16} />
+          <small>Recogida · {route.pickupAddress}</small>
+        </div>
+      )}
       {dest && (
         <>
-          <StreetMap point={dest} center={route?.origin} path={route?.path} />
+          <div className={styles.mapBox}>
+            <StreetMap point={dest} center={route?.origin} path={route?.path} />
+          </div>
           {route?.path && (
-            <strong>
-              {((route.distanceMeters ?? 0) / 1000).toFixed(1)} km ·{" "}
-              {Math.ceil((route.durationSeconds ?? 0) / 60)} min ·{" "}
-              {route.provider}
-            </strong>
+            <div className={styles.routeStats}>
+              <Navigation size={16} />
+              <strong>
+                {((route.distanceMeters ?? 0) / 1000).toFixed(1)} km ·{" "}
+                {Math.ceil((route.durationSeconds ?? 0) / 60)} min
+              </strong>
+              <small>{route.provider}</small>
+            </div>
           )}
           <small>
             El cálculo comparte solo las coordenadas con el servicio de rutas.
           </small>
           <button
+            className={styles.btnSoft}
             disabled={busy}
             onClick={() => {
               if (!navigator.geolocation) {
@@ -260,11 +307,14 @@ function RideMap({ job, token }: { job: Job; token: string }) {
               );
             }}
           >
+            <Route size={18} />
             {busy ? "Calculando…" : "Trazar desde mi GPS"}
           </button>
         </>
       )}
-      <small role="status">{note || route?.warning}</small>
+      {(note || route?.warning) && (
+        <small role="status">{note || route?.warning}</small>
+      )}
       <div className={styles.actions}>
         <a
           href={
@@ -321,36 +371,58 @@ function History({ token }: { token: string }) {
   );
   return (
     <section>
-      <small>ÚLTIMAS 50 ENTREGAS</small>
-      <h2>Historial</h2>
-      <input
-        type="search"
-        placeholder="Número o barrio"
-        aria-label="Buscar pedido"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <input
-        type="date"
-        aria-label="Día de entrega"
-        value={day}
-        onChange={(e) => setDay(e.target.value)}
-      />
+      <div style={{ paddingTop: 12 }}>
+        <span className={styles.eyebrow}>Últimas 50 entregas</span>
+        <h1>Historial</h1>
+      </div>
+      <div className={styles.filters} style={{ marginTop: 12 }}>
+        <input
+          type="search"
+          placeholder="Número o barrio"
+          aria-label="Buscar pedido"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <input
+          type="date"
+          aria-label="Día de entrega"
+          value={day}
+          onChange={(e) => setDay(e.target.value)}
+        />
+      </div>
       {error ? (
-        <p role="alert">No pudimos actualizar el historial.</p>
+        <p role="alert" style={{ marginTop: 12 }}>
+          No pudimos actualizar el historial.
+        </p>
       ) : !filtered ? (
-        <p>Consultando…</p>
+        <>
+          <div className={styles.skeleton} />
+          <div className={styles.skeleton} />
+        </>
       ) : (
         <>
-          <strong>
-            {filtered.length} entregas ·{" "}
-            {money(filtered.reduce((sum, j) => sum + j.rate, 0))} en tarifas
-          </strong>
+          <div className={styles.stats} style={{ marginTop: 12 }}>
+            <div className={styles.stat}>
+              <small>Entregas</small>
+              <b>{filtered.length}</b>
+            </div>
+            <div className={styles.stat}>
+              <small>En tarifas</small>
+              <b>{money(filtered.reduce((sum, j) => sum + j.rate, 0))}</b>
+            </div>
+          </div>
           {filtered.map((j) => (
             <article className={styles.entry} key={j.id}>
-              <b>
-                #{j.order_number} · {j.neighborhood || "Domicilio"}
-              </b>
+              <div className={styles.entryHead}>
+                <b>
+                  #{j.order_number} · {j.neighborhood || "Domicilio"}
+                </b>
+                <span
+                  className={cx(styles.badge, j.pending_cash && styles.badgeWarn)}
+                >
+                  {j.pending_cash ? "Pendiente de caja" : "Entregado"}
+                </span>
+              </div>
               <small>
                 {j.delivered_at &&
                   new Date(j.delivered_at).toLocaleString("es-CO", {
@@ -362,13 +434,19 @@ function History({ token }: { token: string }) {
                 {j.duration_seconds != null &&
                   " · " + Math.ceil(j.duration_seconds / 60) + " min en ruta"}
               </small>
-              {money(j.rate)} ·{" "}
-              {j.pending_cash ? "Pendiente de caja" : "Entregado"}
+              <strong>{money(j.rate)}</strong>
             </article>
           ))}
         </>
       )}
-      <button onClick={() => reload(tick + 1)}>Actualizar historial</button>
+      <button
+        className={styles.btnGhost}
+        style={{ width: "100%", marginTop: 12 }}
+        onClick={() => reload(tick + 1)}
+      >
+        <RefreshCw size={16} />
+        Actualizar historial
+      </button>
     </section>
   );
 }
@@ -390,7 +468,10 @@ function Shift({ session }: { session: Session }) {
   async function activateAlerts() {
     try {
       const key = process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY;
-      if(!key){inform("Falta configurar la clave web de avisos.");return;}
+      if (!key) {
+        inform("Falta configurar la clave web de avisos.");
+        return;
+      }
       if (!("PushManager" in window) || !("Notification" in window))
         throw Error();
       if ((await Notification.requestPermission()) !== "granted") {
@@ -402,13 +483,14 @@ function Shift({ session }: { session: Session }) {
         (await reg.pushManager.getSubscription()) ??
         (await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: key,
+          applicationServerKey: vapidKey(key),
         }));
       await api(token, "devices", {
         platform: "web",
         subscription: sub.toJSON(),
       });
-      inform("Avisos activados en este dispositivo.");return true;
+      inform("Avisos activados en este dispositivo.");
+      return true;
     } catch {
       inform(
         "No se pudieron activar los avisos. En iPhone abre la app desde la pantalla de inicio.",
@@ -435,7 +517,7 @@ function Shift({ session }: { session: Session }) {
             data.session?.access_token,
           ),
         )
-        .catch(() => {});
+        .catch(() => { });
       if (open) enterLab(code);
     }
     const id = location.hash.slice(1);
@@ -493,7 +575,7 @@ function Shift({ session }: { session: Session }) {
             select(incoming[0].id);
             setTab(1);
           }
-          if (!document.hidden) void audio.current?.play().catch(() => {});
+          if (!document.hidden) void audio.current?.play().catch(() => { });
         }
         if (target.current) {
           if (!assigned.some((j) => j.id === target.current)) setTab(0);
@@ -501,7 +583,7 @@ function Shift({ session }: { session: Session }) {
         }
         if (incoming.length)
           void api(token, "received", { ids: incoming.map((j) => j.id) }).catch(
-            () => {},
+            () => { },
           );
         if (action?.endsWith("/accept")) select(action.split("/")[1]);
         setMessage("");
@@ -512,9 +594,9 @@ function Shift({ session }: { session: Session }) {
 
         setMessage(
           (action ? "Actualiza el turno para comprobar el cambio. " : "") +
-            (e instanceof Error && e.name === "Error"
-              ? e.message
-              : "Sin respuesta del servidor. Revisa tu conexión."),
+          (e instanceof Error && e.name === "Error"
+            ? e.message
+            : "Sin respuesta del servidor. Revisa tu conexión."),
         );
       } finally {
         running.current = false;
@@ -558,7 +640,7 @@ function Shift({ session }: { session: Session }) {
           player.pause();
           player.currentTime = 0;
         })
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => {
           player.muted = false;
         });
@@ -598,6 +680,20 @@ function Shift({ session }: { session: Session }) {
         exit={() => enterLab(null)}
       />
     );
+
+  const step = !active?.accepted_at
+    ? 0
+    : active.order_status === "EN_CAMINO"
+      ? 2
+      : 1;
+  const offerCount = view?.jobs.length ?? 0;
+  const initials = (view?.driver.name || "R")
+    .split(" ")
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
   return (
     <>
       <nav className={styles.tabs} aria-label="Reparto">
@@ -614,26 +710,38 @@ function Shift({ session }: { session: Session }) {
             aria-pressed={tab === i}
             onClick={() => setTab(i)}
           >
-            <Icon size={20} />
+            <Icon size={22} />
             {label}
+            {i === 0 && offerCount > 0 && !active && (
+              <span className={styles.tabBadge}>{offerCount}</span>
+            )}
+            {i === 1 && active && <span className={styles.tabBadge}>1</span>}
           </button>
         ))}
       </nav>
+
       {message && (
-        <section>
+        <section className={styles.card}>
           <p role="alert">{message}</p>
-          <button onClick={() => refresh()}>Reintentar</button>
+          <button className={styles.btnGhost} onClick={() => refresh()}>
+            <RefreshCw size={16} />
+            Reintentar
+          </button>
         </section>
       )}
-      {!view && !message && <section>Consultando turno…</section>}
+      {!view && !message && (
+        <>
+          <div className={styles.skeleton} style={{ height: 170 }} />
+          <div className={styles.skeleton} />
+        </>
+      )}
       {view && (
         <>
-          <section style={{ padding: 12 }}>
-            <small>
-              {connected
-                ? "● En vivo"
-                : "Reconectando · actualización periódica"}
-            </small>
+          <div className={styles.statusBar}>
+            <span className={cx(styles.chip, connected && styles.chipLive)}>
+              <span className={styles.dot} />
+              {connected ? "En vivo" : "Reconectando · actualización periódica"}
+            </span>
             {view.driver.available && view.driver.tracking && (
               <Tracking
                 job={active ?? ({ id: "shift", version: 0 } as Job)}
@@ -657,19 +765,30 @@ function Shift({ session }: { session: Session }) {
                 ))}
               </select>
             )}
-          </section>
-          {(tab === 0 || tab === 3) && (
-            <section>
-              <small>
+          </div>
+
+          {tab === 0 && (
+            <section className={styles.shiftCard}>
+              <span
+                className={cx(
+                  styles.shiftState,
+                  !(view.driver.dispatch_enabled && view.driver.available) &&
+                  styles.off,
+                )}
+              >
+                <span className={styles.dot} />
                 {view.driver.dispatch_enabled
                   ? view.driver.available
-                    ? "● DISPONIBLE"
+                    ? "DISPONIBLE"
                     : "FUERA DE TURNO"
                   : "DESPACHO PAUSADO"}
-              </small>
-              <h1>{view.driver.name}</h1>
+              </span>
+              <h1>Hola, {view.driver.name}</h1>
               <div className={styles.actions}>
                 <button
+                  className={
+                    view.driver.available ? styles.btnOff : styles.btnPrimary
+                  }
                   disabled={
                     busy ||
                     (!view.driver.dispatch_enabled && !view.driver.available)
@@ -680,28 +799,51 @@ function Shift({ session }: { session: Session }) {
                     })
                   }
                 >
+                  <Power size={18} />
                   {view.driver.available ? "Salir del turno" : "Activar turno"}
                 </button>
-                <button disabled={busy} onClick={() => refresh()}>
+                <button
+                  className={styles.btnGhost}
+                  disabled={busy}
+                  onClick={() => refresh()}
+                >
+                  <RefreshCw size={16} />
                   Actualizar
                 </button>
               </div>
-              {tab === 3 && (
-                <button disabled={!!active||view.driver.available} onClick={() => enterLab("")}>
-                  {view.driver.available?"Sal del turno para entrar a pruebas":active
-                    ? "Termina tu entrega antes de probar"
-                    : "Modo prueba · ingresar código"}
+            </section>
+          )}
+
+          {tab === 3 && (
+            <section>
+              <div className={styles.profileHead}>
+                <div className={styles.avatar}>{initials}</div>
+                <div>
+                  <h1>{view.driver.name}</h1>
+                  <small>
+                    {view.driver.available ? "● En turno" : "Fuera de turno"}
+                  </small>
+                </div>
+              </div>
+              <div className={styles.menu}>
+                <button
+                  disabled={!!active || view.driver.available}
+                  onClick={() => enterLab("")}
+                >
+                  <FlaskConical size={20} />
+                  {view.driver.available
+                    ? "Sal del turno para entrar a pruebas"
+                    : active
+                      ? "Termina tu entrega antes de probar"
+                      : "Modo prueba · ingresar código"}
                 </button>
-              )}
-              {tab === 3 && process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY && (
-                <>
+                {process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY && (
                   <button onClick={activateAlerts}>
+                    <Bell size={20} />
                     Activar avisos de pedidos
                   </button>
-                  <small role="status">{pushInfo}</small>
-                </>
-              )}
-              {tab === 3 && (
+                )}
+                {pushInfo && <small role="status">{pushInfo}</small>}
                 <button
                   onClick={async () => {
                     await api(token, "availability", { available: false });
@@ -713,41 +855,77 @@ function Shift({ session }: { session: Session }) {
                       await (
                         await reg?.pushManager?.getSubscription()
                       )?.unsubscribe();
-                    } catch {}
+                    } catch { }
                     await auth.signOut({ scope: "local" });
                   }}
                 >
+                  <LogOut size={20} />
                   Cerrar sesión
                 </button>
-              )}
+              </div>
             </section>
           )}
+
           {tab === 0 && (
             <>
               {active ? (
-                <section>
-                  <small>
+                <section className={styles.card}>
+                  <span className={styles.tag}>
                     {active.accepted_at ? "ACEPTADO" : "NUEVA ASIGNACIÓN"}
-                  </small>
+                  </span>
                   <h2>Pedido #{active.order_number}</h2>
-                  <button onClick={() => setTab(1)}>Ver mi ruta</button>
+                  <button
+                    className={styles.btnPrimary}
+                    onClick={() => setTab(1)}
+                  >
+                    <Route size={18} />
+                    Ver mi ruta
+                  </button>
                 </section>
               ) : (
                 <>
-                  <h2>Disponibles · {view.jobs.length}</h2>
+                  <div
+                    className={cx(styles.row, styles.between)}
+                    style={{ marginTop: 18 }}
+                  >
+                    <h2>Disponibles</h2>
+                    <span className={styles.badge}>{view.jobs.length}</span>
+                  </div>
                   {!view.jobs.length && (
-                    <p>
-                      {view.driver.available
-                        ? "Sin ofertas por ahora. Actualizamos cada 20 segundos."
-                        : "Activa tu turno para recibir pedidos."}
-                    </p>
+                    <div className={styles.empty}>
+                      <div className={styles.emptyIcon}>
+                        <PackageCheck size={30} />
+                      </div>
+                      <b>
+                        {view.driver.available
+                          ? "Sin ofertas por ahora"
+                          : "Estás fuera de turno"}
+                      </b>
+                      <p className={styles.muted}>
+                        {view.driver.available
+                          ? "Actualizamos cada 20 segundos."
+                          : "Activa tu turno para recibir pedidos."}
+                      </p>
+                    </div>
                   )}
                   {view.jobs.map((j) => (
-                    <section key={j.id}>
-                      <small>PEDIDO #{j.order_number}</small>
-                      <h2>{j.neighborhood || "Barrio por confirmar"}</h2>
-                      <strong>Tarifa · {money(j.rate)}</strong>
+                    <section className={styles.offer} key={j.id}>
+                      <div className={styles.offerTop}>
+                        <div>
+                          <span className={styles.tag}>
+                            PEDIDO #{j.order_number}
+                          </span>
+                          <h2 style={{ marginTop: 8 }}>
+                            {j.neighborhood || "Barrio por confirmar"}
+                          </h2>
+                        </div>
+                        <div>
+                          <div className={styles.fee}>{money(j.rate)}</div>
+                          <div className={styles.feeLabel}>Tarifa</div>
+                        </div>
+                      </div>
                       <button
+                        className={styles.btnPrimary}
                         disabled={busy}
                         onClick={() =>
                           refresh("deliveries/" + j.id + "/accept", {
@@ -763,66 +941,109 @@ function Shift({ session }: { session: Session }) {
               )}
             </>
           )}
+
           {tab === 1 && !active && (
-            <section>
+            <section className={styles.empty}>
+              <div className={styles.emptyIcon}>
+                <Bike size={30} />
+              </div>
               <h2>Sin pedido asignado</h2>
-              <button onClick={() => setTab(0)}>Ver pedidos</button>
+              <button className={styles.btnPrimary} onClick={() => setTab(0)}>
+                Ver pedidos
+              </button>
             </section>
           )}
+
           {active && (
             <section hidden={tab !== 1} key={active.id}>
-              <small>
-                #{active.order_number} ·{" "}
-                {active.order_status === "EN_CAMINO"
-                  ? "EN CAMINO"
-                  : "ESPERANDO SALIDA"}{" "}
-                · {money(active.rate)}
-              </small>
-              <h2>{active.address}</h2>
-              <b>{active.customer_name}</b>
-              <p>
-                {active.payment_method} ·{" "}
-                {active.cash_to_collect == null
-                  ? "Verifica el cobro en caja"
-                  : active.cash_to_collect
-                    ? "Cobrar " + money(active.cash_to_collect)
-                    : "Sin cobro en efectivo"}
-              </p>
-              {!active.accepted_at && (
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    refresh("deliveries/" + active.id + "/accept", {
-                      version: active.version,
-                    })
-                  }
-                >
-                  Aceptar pedido
-                </button>
-              )}
-              {active.contact ? (
-                <div className={styles.contacts}>
-                  <a href={active.contact.tel}>
-                    <Phone size={19} />
-                    Llamar
-                  </a>
-                  <a href={active.contact.message}>
-                    <MessageCircle size={19} />
-                    WhatsApp
-                  </a>
-                  <a href={active.contact.location}>
-                    <MapPin size={19} />
-                    Pedir ubicación
-                  </a>
+              <div className={styles.card}>
+                <div className={styles.stepper}>
+                  {["Aceptar", "Salida", "Entrega"].map((s, i) => (
+                    <div
+                      key={s}
+                      className={cx(styles.step, i <= step && styles.stepOn)}
+                    >
+                      {s}
+                    </div>
+                  ))}
                 </div>
-              ) : (
-                <small>
-                  Teléfono inválido o ausente · Consulta al negocio.
-                </small>
-              )}
-              <RideMap job={active} token={token} />
-              {active.accepted_at && active.order_status === "EN_CAMINO" ? (
-                <>
+                <div className={cx(styles.row, styles.between)}>
+                  <span className={styles.tag}>
+                    #{active.order_number} ·{" "}
+                    {active.order_status === "EN_CAMINO"
+                      ? "EN CAMINO"
+                      : "ESPERANDO SALIDA"}
+                  </span>
+                  <strong style={{ color: "var(--brand-dark)" }}>
+                    {money(active.rate)}
+                  </strong>
+                </div>
+                <h2 className={styles.address}>{active.address}</h2>
+                <div className={styles.customer}>
+                  <div className={styles.avatar}>
+                    {(active.customer_name || "C")[0].toUpperCase()}
+                  </div>
+                  <div>
+                    <b>{active.customer_name}</b>
+                    <div>
+                      <small>{active.payment_method}</small>
+                    </div>
+                  </div>
+                </div>
+                <div
+                  className={cx(
+                    styles.cash,
+                    active.cash_to_collect === 0 && styles.cashPaid,
+                  )}
+                >
+                  <Wallet size={20} />
+                  {active.cash_to_collect == null
+                    ? "Verifica el cobro en caja"
+                    : active.cash_to_collect
+                      ? "Cobrar " + money(active.cash_to_collect)
+                      : "Sin cobro en efectivo"}
+                </div>
+                {!active.accepted_at && (
+                  <button
+                    className={styles.btnPrimary}
+                    disabled={busy}
+                    onClick={() =>
+                      refresh("deliveries/" + active.id + "/accept", {
+                        version: active.version,
+                      })
+                    }
+                  >
+                    Aceptar pedido
+                  </button>
+                )}
+                {active.contact ? (
+                  <div className={styles.contacts}>
+                    <a href={active.contact.tel}>
+                      <Phone size={22} />
+                      Llamar
+                    </a>
+                    <a href={active.contact.message}>
+                      <MessageCircle size={22} />
+                      WhatsApp
+                    </a>
+                    <a href={active.contact.location}>
+                      <MapPin size={22} />
+                      Pedir ubicación
+                    </a>
+                  </div>
+                ) : (
+                  <small>
+                    Teléfono inválido o ausente · Consulta al negocio.
+                  </small>
+                )}
+              </div>
+
+              <div className={styles.card}>
+                <RideMap job={active} token={token} />
+              </div>
+
+              <div className={styles.stickyCta}>
+                {active.accepted_at && active.order_status === "EN_CAMINO" ? (
                   <button
                     className={styles.done}
                     disabled={busy}
@@ -830,11 +1051,11 @@ function Shift({ session }: { session: Session }) {
                       if (
                         confirm(
                           "¿Entregaste el pedido #" +
-                            active.order_number +
-                            " al cliente?" +
-                            (active.payment_method === "TRANSFERENCIA"
-                              ? ""
-                              : " El recaudo quedará pendiente de confirmación en caja."),
+                          active.order_number +
+                          " al cliente?" +
+                          (active.payment_method === "TRANSFERENCIA"
+                            ? ""
+                            : " El recaudo quedará pendiente de confirmación en caja."),
                         )
                       )
                         void refresh("deliveries/" + active.id + "/complete", {
@@ -842,16 +1063,18 @@ function Shift({ session }: { session: Session }) {
                         });
                     }}
                   >
+                    <PackageCheck size={22} />
                     Pedido entregado
                   </button>
-                </>
-              ) : (
-                <p>
-                  El negocio debe marcar la salida para habilitar la entrega.
-                </p>
-              )}
+                ) : (
+                  <p className={styles.cash} style={{ marginTop: 12 }}>
+                    El negocio debe marcar la salida para habilitar la entrega.
+                  </p>
+                )}
+              </div>
             </section>
           )}
+
           {tab === 2 && <History token={token} />}
         </>
       )}
@@ -867,7 +1090,7 @@ export default function Reparto() {
     if ("serviceWorker" in navigator)
       void navigator.serviceWorker
         .register("/reparto-sw.js", { scope: "/reparto" })
-        .catch(() => {});
+        .catch(() => { });
     return () => data.subscription.unsubscribe();
   }, []);
   return (
@@ -879,14 +1102,14 @@ export default function Reparto() {
           name="viewport"
           content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
-        <meta name="theme-color" content="#17251f" />
+        <meta name="theme-color" content="#0e3b29" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="Tetsu Delivery" />
         <link rel="apple-touch-icon" href="/reparto-180.png" />
         <link rel="manifest" href="/reparto.webmanifest" />
       </Head>
       <main>
-        <header>
+        <header className={styles.brand}>
           <Image
             unoptimized
             src="/reparto-180.png"
@@ -895,15 +1118,22 @@ export default function Reparto() {
             alt=""
           />
           Tetsu Delivery
+          <span className={styles.brandTag}>REPARTO</span>
         </header>
         {session ? (
           <Shift session={session} key={session.user.id} />
         ) : (
           <>
-            <section>
-              <small>VALLEDUPAR · REPARTO</small>
-              <h1>Inicia tu turno</h1>
+            <section className={styles.login}>
+              <div className={styles.loginHero}>
+                <span className={styles.eyebrow}>Valledupar · Reparto</span>
+                <h1>Inicia tu turno</h1>
+                <p className={styles.muted}>
+                  Recibe pedidos, navega y entrega desde un solo lugar.
+                </p>
+              </div>
               <form
+                className={styles.card}
                 method="post"
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -945,7 +1175,7 @@ export default function Reparto() {
                   />
                 </label>
                 {error && <p role="alert">{error}</p>}
-                <button disabled={busy}>
+                <button className={styles.btnPrimary} disabled={busy}>
                   {busy ? "Ingresando…" : "Ingresar"}
                 </button>
               </form>
