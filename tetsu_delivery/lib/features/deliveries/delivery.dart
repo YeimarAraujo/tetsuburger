@@ -16,28 +16,37 @@ class Delivery {
     this.cash,
     this.deliveredAt,
     this.pendingCash = false,
+    this.received = false,
+    this.accepted = false,
+    this.contact,
+    this.seconds,
   });
 
-  factory Delivery.fromJson(Map<String, dynamic> json, {bool active = false}) =>
-      Delivery(
-        id: json['id'] as String,
-        version: (json['version'] as num?)?.toInt() ?? 1,
-        number: json['order_number'].toString(),
-        neighborhood:
-            (json['neighborhood'] as String?) ?? 'Barrio por confirmar',
-        rate: _number(json['rate']),
-        status: json['status'] as String,
-        distanceMeters: _number(json['distance_meters']),
-        orderStatus: json['order_status'] as String?,
-        address: active ? json['address'] as String? : null,
-        customerName: active ? json['customer_name'] as String? : null,
-        customerPhone: active ? json['customer_phone'] as String? : null,
-        reference: active ? json['reference'] as String? : null,
-        paymentMethod: active ? json['payment_method'] as String? : null,
-        cash: active ? _number(json['cash_to_collect']) : null,
-        pendingCash: json["pending_cash"] == true,
-        deliveredAt: DateTime.tryParse(json['delivered_at']?.toString() ?? ''),
-      );
+  factory Delivery.fromJson(
+    Map<String, dynamic> json, {
+    bool active = false,
+  }) => Delivery(
+    id: json['id'] as String,
+    version: (json['version'] as num?)?.toInt() ?? 1,
+    number: json['order_number'].toString(),
+    neighborhood: (json['neighborhood'] as String?) ?? 'Barrio por confirmar',
+    rate: _number(json['rate']),
+    status: json['status'] as String,
+    distanceMeters: _number(json['distance_meters']),
+    orderStatus: json['order_status'] as String?,
+    address: active ? json['address'] as String? : null,
+    customerName: active ? json['customer_name'] as String? : null,
+    customerPhone: active ? json['customer_phone'] as String? : null,
+    reference: active ? json['reference'] as String? : null,
+    paymentMethod: active ? json['payment_method'] as String? : null,
+    cash: active ? _number(json['cash_to_collect']) : null,
+    contact: active ? (json['contact'] as Map?)?.cast<String, String>() : null,
+    received: json['received_at'] != null,
+    accepted: json['accepted_at'] != null,
+    seconds: (json['duration_seconds'] as num?)?.toInt(),
+    pendingCash: json["pending_cash"] == true,
+    deliveredAt: DateTime.tryParse(json['delivered_at']?.toString() ?? ''),
+  );
 
   static num? _number(dynamic value) => num.tryParse(value?.toString() ?? '');
 
@@ -56,7 +65,9 @@ class Delivery {
   final String? paymentMethod;
   final num? cash;
   final DateTime? deliveredAt;
-  final bool pendingCash;
+  final bool pendingCash, accepted, received;
+  final int? seconds;
+  final Map<String, String>? contact;
   bool get canReportHandoff =>
       onTheWay && (paymentMethod == "EFECTIVO" || paymentMethod == "MIXTO");
 
@@ -71,17 +82,19 @@ class Driver {
     required this.name,
     required this.available,
     required this.dispatchEnabled,
+    this.tracking = false,
   });
 
   factory Driver.fromJson(Map<String, dynamic> json) => Driver(
     name: json['name'] as String,
     available: json['available'] == true,
+    tracking: json["tracking"] == true,
     dispatchEnabled: json['dispatch_enabled'] == true,
   );
 
   final String name;
   final bool available;
-  final bool dispatchEnabled;
+  final bool dispatchEnabled, tracking;
 }
 
 class DashboardData {
@@ -89,9 +102,10 @@ class DashboardData {
     required this.driver,
     this.active,
     this.offers = const [],
+    this.assigned = const [],
   });
 
   final Driver driver;
   final Delivery? active;
-  final List<Delivery> offers;
+  final List<Delivery> offers, assigned;
 }

@@ -10,7 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { formatPaymentCOP as money } from "@/lib/format";
-import { closeCount, registerMovement } from "@/features/inventory/actions";
+import {
+  correctCount,
+  closeCount,
+  registerMovement,
+} from "@/features/inventory/actions";
 import {
   dailyItem,
   countPlan,
@@ -24,6 +28,14 @@ import type { ItemRow } from "./inventory-manager";
 type Take = {
   key: string;
   value: {
+    corrections?: {
+      item: string;
+      reason: string;
+      before: number;
+      after: number;
+      at: string;
+      actor: string;
+    }[];
     food: number | null;
     lines: {
       id: string;
@@ -51,6 +63,8 @@ export function InventoryTools({
   day,
   userId,
   takes,
+  history,
+  historyDate,
   losses,
   children,
   initial,
@@ -61,6 +75,8 @@ export function InventoryTools({
   day: string;
   userId: string;
   takes: Take[];
+  history: Take[];
+  historyDate?: string;
   losses: Loss[];
   children: React.ReactNode;
   initial: string;
@@ -260,7 +276,9 @@ export function InventoryTools({
           )}
           {closed ||
           takes.some((t) => t.key === "stocktake:" + day + ":" + phase) ? (
-            <p>Conteo confirmado. Consulta el historial.</p>
+            <Button onClick={() => setTab("Historial")}>
+              Ver o corregir conteo confirmado
+            </Button>
           ) : (
             <Count
               key={userId + day + phase}
@@ -390,32 +408,36 @@ export function InventoryTools({
       )}
       {tab === "Historial" && (
         <div className="space-y-3 text-sm">
-          <h2 className="font-semibold">Últimos 12 conteos</h2>
-          {!takes.length && <p>Sin conteos confirmados.</p>}
-          {takes.slice(0, 12).map(({ key, value }) => (
-            <details key={key}>
-              <summary>
-                {key.split(":")[1]} ·{" "}
-                {key.endsWith("closing")
-                  ? "Cierre completo"
-                  : key.endsWith("quick")
-                    ? "Cierre rápido · Parcial"
-                    : "Apertura física"}{" "}
-                · {value.food == null ? "Valor pendiente" : money(value.food)}
-              </summary>
-              {value.lines.map((l) => (
-                <p className="border-b p-2" key={l.id}>
-                  {l.name} · {l.counted} {l.unit} ·{" "}
-                  {l.physical === false
-                    ? "Teórico sin contar"
-                    : "Diferencia " +
-                      l.difference +
-                      " (" +
-                      money(l.cost * l.difference) +
-                      ")"}
-                </p>
-              ))}
-            </details>
+          <form
+            action="/admin/inventario"
+            className="flex flex-wrap items-end gap-2"
+          >
+            <input type="hidden" name="vista" value="historial" />
+            <label>
+              Buscar conteos por fecha
+              <Input
+                type="date"
+                max={day}
+                name="fechaConteo"
+                defaultValue={historyDate}
+              />
+            </label>
+            <Button>Consultar</Button>
+            {historyDate && (
+              <Button asChild variant="outline">
+                <a href="/admin/inventario?vista=historial">Ver recientes</a>
+              </Button>
+            )}
+          </form>
+          <h2 className="font-semibold">
+            {historyDate ? "Conteos del " + historyDate : "Últimos 12 conteos"}
+          </h2>
+          {!history.length && <p>Sin conteos confirmados.</p>}
+          {history.map((t) => (
+            <Correction
+              key={t.key + ":" + t.value.corrections?.length}
+              take={t}
+            />
           ))}
           <h2 className="font-semibold">Últimas 30 salidas por motivo</h2>
           {!losses.length && <p>Sin mermas ni consumos registrados.</p>}
@@ -771,5 +793,227 @@ function Count({
         {busy ? "Guardando…" : "Confirmar conteo"}
       </Button>
     </>
+  );
+}
+
+function Correction({ take }: { take: Take }) {
+  const { key, value } = take;
+  const [open, toggle] = useState(false);
+  const [query, search] = useState("");
+  const [id, choose] = useState("");
+  const [raw, edit] = useState("");
+  const [reason, explain] = useState("");
+  const [busy, start] = useTransition();
+  const [preview, show] =
+    useState<Awaited<ReturnType<typeof correctCount>>["preview"]>();
+  const router = useRouter();
+  const line = value.lines.find((l) => l.id === id);
+  const quantity = readCount(raw);
+  const audit = value.corrections ?? [];
+  const label = key.endsWith("quick")
+    ? "Cierre rápido"
+    : key.endsWith("opening")
+      ? "Apertura física"
+      : "Cierre completo";
+  function save() {
+    if (!line || quantity === null) return;
+    start(async () => {
+      try {
+        const res = await correctCount({
+          key,
+          item: id,
+          quantity,
+          reason,
+          token: preview?.token,
+        });
+        if (res.saved) {
+          toast.success("Corrección guardada");
+          toggle(false);
+          router.refresh();
+        } else if (res.error) toast.error(res.error);
+        show(res.preview);
+      } catch {
+        show(undefined);
+        toast.error("Actualiza el historial para verificar si se guardó.");
+      }
+    });
+  }
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <strong>
+          {key.split(":")[1]} · {label}
+        </strong>
+        <Badge variant="secondary">
+          {audit.length ? "Corregido" : "Confirmado"}
+        </Badge>
+        <span>
+          {value.food == null ? "Valor pendiente" : money(value.food)}
+        </span>
+        <Button
+          size="sm"
+          className="ml-auto"
+          disabled={busy}
+          onClick={() => {
+            toggle(!open);
+            choose("");
+            show(undefined);
+            search("");
+          }}
+        >
+          {open ? "Cerrar" : "Ver y corregir"}
+        </Button>
+      </div>
+      {open && (
+        <>
+          {audit.map((a, n) => (
+            <p key={n} className="rounded-lg bg-muted p-2">
+              {value.lines.find((l) => l.id === a.item)?.name} · {a.before} →{" "}
+              {a.after} · {a.reason} ·{" "}
+              {new Date(a.at).toLocaleString("es-CO", {
+                timeZone: "America/Bogota",
+              })}{" "}
+              · Usuario {a.actor.slice(0, 8)}
+            </p>
+          ))}
+          {line ? (
+            <fieldset disabled={busy} className="space-y-3">
+              <strong>
+                {line.name} · Registrado {line.counted} {line.unit}
+              </strong>
+              <div className="grid gap-2 md:grid-cols-2">
+                <label>
+                  Cantidad correcta en {line.unit}
+                  <Input
+                    inputMode="decimal"
+                    value={raw}
+                    onChange={(e) => {
+                      edit(e.target.value);
+                      show(undefined);
+                    }}
+                  />
+                </label>
+                <label>
+                  Motivo
+                  <Input
+                    maxLength={200}
+                    placeholder="Ej. Faltó contar un paquete"
+                    value={reason}
+                    onChange={(e) => {
+                      explain(e.target.value);
+                      show(undefined);
+                    }}
+                  />
+                </label>
+              </div>
+              {preview && (
+                <div className="space-y-1 rounded-xl bg-orange-500/10 p-3">
+                  <p>
+                    Conteo · {preview.before} → {preview.after} {line.unit}
+                  </p>
+                  <strong>
+                    Existencia actual · {preview.stock} → {preview.next}{" "}
+                    {line.unit}
+                  </strong>
+                  <p>
+                    Alimentos y bebidas ·{" "}
+                    {preview.oldFood === null
+                      ? "Pendiente"
+                      : money(preview.oldFood)}{" "}
+                    →{" "}
+                    {preview.food === null ? "Pendiente" : money(preview.food)}
+                  </p>
+                  <p>
+                    {preview.affected} conteo(s) afectados.{" "}
+                    {preview.stop
+                      ? "Se conserva el saldo por " +
+                        (preview.stop === "manual"
+                          ? "un ajuste manual posterior."
+                          : "el conteo físico del " +
+                            preview.stop.split(":")[1] +
+                            ".")
+                      : "Solo se aplica la diferencia a las existencias."}
+                  </p>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={
+                    quantity === null ||
+                    quantity === line.counted ||
+                    reason.trim().length < 3
+                  }
+                  onClick={save}
+                >
+                  {busy
+                    ? "Procesando…"
+                    : preview
+                      ? "Confirmar corrección"
+                      : "Revisar impacto"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    choose("");
+                    show(undefined);
+                  }}
+                >
+                  Cancelar
+                </Button>
+              </div>
+            </fieldset>
+          ) : (
+            <>
+              <Input
+                placeholder="Buscar insumo"
+                aria-label="Buscar insumo"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              <div className="max-h-80 overflow-auto">
+                {value.lines
+                  .filter((l) =>
+                    l.name.toLowerCase().includes(query.trim().toLowerCase()),
+                  )
+                  .map((l) => (
+                    <div
+                      key={l.id}
+                      className="flex flex-wrap items-center gap-2 border-b py-2"
+                    >
+                      <span>
+                        {l.name} · {l.counted} {l.unit}
+                      </span>
+                      {l.physical === false ? (
+                        <small>
+                          Teórico · corrige el conteo físico anterior
+                        </small>
+                      ) : (
+                        <>
+                          <small>
+                            Diferencia {l.difference} (
+                            {money(l.difference * l.cost)})
+                          </small>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-auto"
+                            onClick={() => {
+                              choose(l.id);
+                              edit(String(l.counted));
+                              explain("");
+                            }}
+                          >
+                            Corregir
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }

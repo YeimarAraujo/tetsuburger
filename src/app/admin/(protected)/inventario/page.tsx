@@ -29,6 +29,16 @@ export default async function InventoryPage({
   const supabase = await createClient();
 
   const today = bogotaToday();
+  const historyDate = z.iso.date().safeParse(params.fechaConteo).data;
+  const history = historyDate
+    ? await supabase
+        .from("settings")
+        .select("key,value")
+        .eq("is_public", false)
+        .like("key", "stocktake:" + historyDate + ":%")
+        .order("value->>at", { ascending: false })
+    : null;
+  if (history?.error) throw Error("No se pudo consultar el historial");
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -59,7 +69,7 @@ export default async function InventoryPage({
       .select("key,value")
       .like("key", "stocktake:%")
       .eq("is_public", false)
-      .order("updated_at", { ascending: false })
+      .order("value->>at", { ascending: false })
       .limit(12),
     supabase
       .from("inventory_movements")
@@ -74,7 +84,7 @@ export default async function InventoryPage({
       .select("key,value")
       .eq("is_public", false)
       .or("key.like.stocktake:*:closing,key.like.stocktake:*:opening")
-      .order("updated_at", { ascending: false })
+      .order("value->>at", { ascending: false })
       .limit(1)
       .maybeSingle(),
     supabase
@@ -170,12 +180,17 @@ export default async function InventoryPage({
       />
 
       <InventoryTools
+        key={historyDate ?? params.vista?.toString() ?? "base"}
+        historyDate={historyDate}
+        history={history?.data ?? recent}
         initial={
-          params.vista === "costos"
-            ? "Food cost"
-            : params.vista === "conteo"
-              ? "Conteo físico"
-              : "Existencias"
+          historyDate || params.vista === "historial"
+            ? "Historial"
+            : params.vista === "costos"
+              ? "Food cost"
+              : params.vista === "conteo"
+                ? "Conteo físico"
+                : "Existencias"
         }
         report={<InventoryReport today={today} params={params} />}
         meals={

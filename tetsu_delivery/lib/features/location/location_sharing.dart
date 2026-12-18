@@ -21,7 +21,7 @@ class LocationSharing extends ChangeNotifier {
 
   bool get sharing => _subscription != null;
 
-  Future<void> start(Delivery delivery) async {
+  Future<void> start(Delivery? delivery) async {
     await stop();
     final generation = _generation;
     if (!await Geolocator.isLocationServiceEnabled()) {
@@ -46,20 +46,20 @@ class LocationSharing extends ChangeNotifier {
               ? AppleSettings(
                   accuracy: LocationAccuracy.high,
                   activityType: ActivityType.automotiveNavigation,
-                  distanceFilter: 10,
-                  allowBackgroundLocationUpdates: false,
-                  showBackgroundLocationIndicator: false,
+                  distanceFilter: 0,
+                  allowBackgroundLocationUpdates: true,
+                  showBackgroundLocationIndicator: true,
                 )
               : AndroidSettings(
                   accuracy: LocationAccuracy.high,
-                  intervalDuration: const Duration(seconds: 7),
+                  intervalDuration: const Duration(seconds: 1),
                   foregroundNotificationConfig:
                       const ForegroundNotificationConfig(
                         notificationTitle: 'Tetsu Delivery',
                         notificationText:
-                            'Compartiendo ubicación durante la entrega activa',
+                            'Compartiendo ubicación durante tu turno',
                         notificationChannelName: 'Ubicación de entrega',
-                        enableWakeLock: false,
+                        enableWakeLock: true,
                       ),
                 ),
         ).listen(
@@ -71,21 +71,48 @@ class LocationSharing extends ChangeNotifier {
     _update('Esperando la confirmación del GPS…');
   }
 
-  void reconcile(Delivery? active) {
-    if (_delivery != null &&
-        (_delivery!.id != active?.id ||
-            _delivery!.version != active?.version ||
-            active?.onTheWay != true)) {
+  void reconcile(Delivery? active, {bool available = false}) {
+    if (!available) {
       unawaited(stop());
+      return;
+    }
+    if (!sharing) return;
+    if (active?.id != _delivery?.id || active?.version != _delivery?.version) {
+      _generation++;
+      _delivery = active;
+      lastSent = null;
+      position = null;
     }
   }
 
   Future<void> _send(Position fix) async {
     final delivery = _delivery;
     final generation = _generation;
-    if (delivery == null || _sending || fix.accuracy > 100) return;
-    position = fix;
-    final interval = Duration(seconds: fix.speed > 1 ? 7 : 25);
+    if (!sharing ||
+        _sending ||
+        fix.accuracy > 65 ||
+        fix.speed > 65 ||
+        DateTime.now().difference(fix.timestamp).inSeconds > 45) {
+      return;
+    }
+    final old = position;
+    if (old != null && !fix.timestamp.isAfter(old.timestamp)) return;
+    final moved =
+        old == null ||
+        Geolocator.distanceBetween(
+              old.latitude,
+              old.longitude,
+              fix.latitude,
+              fix.longitude,
+            ) >
+            8;
+    final interval = Duration(
+      milliseconds: delivery == null
+          ? 30000
+          : fix.speed >= 1 || moved
+          ? 900
+          : 15000,
+    );
     if (lastSent != null && DateTime.now().difference(lastSent!) < interval) {
       return;
     }
@@ -93,9 +120,9 @@ class LocationSharing extends ChangeNotifier {
     try {
       await api.call(
         'POST',
-        'deliveries/${delivery.id}/location',
+        'deliveries/${delivery?.id ?? "shift"}/location',
         body: {
-          'version': delivery.version,
+          'version': delivery?.version ?? 0,
           'latitude': fix.latitude,
           'longitude': fix.longitude,
           'accuracy': fix.accuracy,
@@ -105,12 +132,23 @@ class LocationSharing extends ChangeNotifier {
         },
       );
       if (generation != _generation) return;
+      position = fix;
       lastSent = DateTime.now();
       _update('Ubicación compartida');
     } on DriverFailure catch (error) {
       if (generation != _generation) return;
-      if (error.status == 409 || error.status == 404 || error.unauthorized) {
+      if (error.status == 404 || error.unauthorized) {
         await stop('Ubicación detenida. Actualiza el pedido.');
+      } else if (error.status == 409) {
+        try {
+          final data = await api.dashboard();
+          reconcile(
+            data.active,
+            available: data.driver.available && data.driver.tracking,
+          );
+        } catch (_) {
+          await stop('Turno sin verificar. Activa de nuevo el GPS.');
+        }
       } else {
         _update('Ubicación pendiente de confirmar');
       }
@@ -127,6 +165,13 @@ class LocationSharing extends ChangeNotifier {
     final subscription = _subscription;
     _subscription = null;
     await subscription?.cancel();
+    if (subscription != null && _generation > 0 && !sharing) {
+      unawaited(
+        api.call("DELETE", "deliveries/shift/location").catchError((_) {
+          return null;
+        }),
+      );
+    }
     _update(message);
   }
 

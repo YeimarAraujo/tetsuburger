@@ -7,7 +7,15 @@ import { addonLabel } from "@/lib/addons";
 import { formatOrderNumber } from "@/lib/format";
 import type { BoardOrder } from "./orders-board";
 
-function ticket(order: BoardOrder) {
+import { useState, useEffect, useRef } from "react";
+import { getOrderConsumptionBreakdown } from "@/features/orders/consumption-actions";
+type Mode = "Cocina" | "Despacho";
+export function ticket(
+  order: BoardOrder,
+  mode: Mode,
+  changes: string[],
+  courier?: string,
+) {
   const canvas = document.createElement("canvas");
   canvas.width = 384;
   const ctx = canvas.getContext("2d");
@@ -33,10 +41,22 @@ function ticket(order: BoardOrder) {
     }
     lines.push({ text: line, size });
   }
+  if (order.origin === "PRUEBA") add("PRUEBA · NO PREPARAR", 28);
   add("TETSU BURGER", 28);
-  add("COCINA " + formatOrderNumber(order.order_number), 32);
   add(
-    order.delivery_type +
+    mode.toUpperCase() +
+      " " +
+      (order.origin === "PRUEBA"
+        ? order.id
+        : formatOrderNumber(order.order_number)),
+    32,
+  );
+  add(
+    (order.delivery_type === "DOMICILIO"
+      ? "Domicilio"
+      : order.delivery_type === "LOCAL"
+        ? "Local"
+        : "Recogida") +
       " · " +
       new Date(order.created_at).toLocaleString("es-CO", {
         timeZone: "America/Bogota",
@@ -45,6 +65,15 @@ function ticket(order: BoardOrder) {
       }),
     19,
   );
+  const contact = () => {
+    add(order.customer_name, 28);
+    add(order.customer_phone || "Sin teléfono", 26);
+    if (order.delivery_type === "DOMICILIO") {
+      add(order.customer_address || "Falta dirección", 24);
+      add("Domi: " + (courier || "Por asignar"));
+    }
+  };
+  if (mode === "Despacho") contact();
   for (const item of order.items ?? []) {
     add("________________________", 20);
     add(
@@ -66,11 +95,16 @@ function ticket(order: BoardOrder) {
           }),
       );
   }
+  if (changes.length) {
+    add("AJUSTES DEL PEDIDO");
+    changes.forEach((x) => add(x));
+  }
   if (order.notes) {
     add("________________________", 20);
     add("NOTA: " + order.notes);
   }
   add(" ", 15);
+  if (mode === "Cocina") contact();
   add("Comanda interna · No es factura", 18);
   const height = lines.reduce((n, l) => n + l.size + 9, 30);
   if (height > 16000) throw new Error("Comanda demasiado larga");
@@ -88,43 +122,144 @@ function ticket(order: BoardOrder) {
   if (!raw) throw new Error("PNG");
   return new File(
     [Uint8Array.from(raw, (c) => c.charCodeAt(0))],
-    "comanda-" + order.order_number + ".png",
+    mode +
+      "-" +
+      (order.origin === "PRUEBA" ? order.id : order.order_number) +
+      ".png",
     { type: "image/png" },
   );
 }
 
-export function KitchenTicket({ order }: { order: BoardOrder }) {
+export function KitchenTicket({
+  order,
+  practiceChanges,
+  courier,
+}: {
+  order: BoardOrder;
+  practiceChanges?: string[];
+  courier?: string;
+}) {
+  const [preview, setPreview] = useState<{ image: File; url: string } | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (preview) {
+      dialog.current?.showModal();
+      return () => URL.revokeObjectURL(preview.url);
+    }
+  }, [preview]);
   if (
-    !["CONFIRMADO", "EN_PREPARACION", "LISTO"].includes(order.status) ||
+    ![
+      "CONFIRMADO",
+      "EN_PREPARACION",
+      "LISTO",
+      "EN_CAMINO",
+      "ENTREGADO",
+    ].includes(order.status) ||
     !order.items?.length
   )
     return null;
-  async function send() {
+  async function open(mode: Mode) {
+    setBusy(true);
     try {
-      const image = ticket(order);
-      if (navigator.canShare?.({ files: [image] })) {
-        try {
-          await navigator.share({ files: [image] });
-          return;
-        } catch (error) {
-          if (error instanceof Error && error.name === "AbortError") return;
-        }
+      if (order.origin === "PRUEBA") {
+        const image = ticket(order, mode, practiceChanges ?? [], courier);
+        setPreview({ image, url: URL.createObjectURL(image) });
+        return;
       }
-      const url = URL.createObjectURL(image);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = image.name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      toast.success("Abre la imagen en la aplicación de la impresora.");
+      const info = await getOrderConsumptionBreakdown(order.id);
+      if (!info.items) throw Error();
+      const image = ticket(
+        order,
+        mode,
+        info.items
+          .filter((x) => x.overrideQty !== null)
+          .map((x) =>
+            x.overrideQty === 0
+              ? "Sin " + x.name
+              : x.name + " · " + x.overrideQty + " " + x.unit + " en total",
+          ),
+        courier,
+      );
+      setPreview({ image, url: URL.createObjectURL(image) });
     } catch {
-      toast.error("No se pudo generar la comanda. Revisa el pedido.");
+      toast.error("No se pudo generar la comanda completa. Vuelve a intentar.");
+    } finally {
+      setBusy(false);
     }
   }
+  async function share() {
+    if (!preview) return;
+    const { image, url } = preview;
+    if (navigator.canShare?.({ files: [image] })) {
+      try {
+        await navigator.share({ files: [image] });
+        return;
+      } catch (e) {
+        if (e instanceof Error && e.name === "AbortError") return;
+      }
+    }
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = image.name;
+    link.click();
+  }
+  function print() {
+    if (!preview) return;
+    const win = window.open("", "_blank");
+    if (!win) return toast.error("Permite ventanas emergentes para imprimir.");
+    const style = win.document.createElement("style");
+    style.textContent =
+      "@page{margin:0} body{margin:0} img{width:48mm;max-width:100%;display:block;margin:auto}";
+    win.document.head.append(style);
+    const img = win.document.createElement("img");
+    img.onload = () => win.print();
+    img.src = preview.url;
+    win.document.body.append(img);
+  }
   return (
-    <Button className="w-full" variant="outline" onClick={send} type="button">
-      <Printer className="size-4" />
-      Compartir comanda PNG
-    </Button>
+    <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+      {(["Cocina", "Despacho"] as const).map((m) => (
+        <Button
+          key={m}
+          type="button"
+          className="flex-1"
+          disabled={busy}
+          onClick={() => open(m)}
+        >
+          <Printer className="size-4" />
+          {busy ? "…" : m}
+        </Button>
+      ))}
+      <dialog
+        ref={dialog}
+        aria-label="Vista previa de comanda"
+        className="m-auto max-h-[85dvh] w-96 max-w-[96vw] rounded-2xl backdrop:bg-black/50"
+        onClose={() => setPreview(null)}
+      >
+        <div className="sticky top-0 flex flex-wrap gap-2 bg-background p-2">
+          <Button size="sm" type="button" onClick={print}>
+            Imprimir
+          </Button>
+          <Button size="sm" type="button" onClick={share}>
+            Compartir PNG
+          </Button>
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={() => dialog.current?.close()}
+          >
+            Cerrar
+          </Button>
+        </div>
+        {preview && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="w-full" src={preview.url} alt={preview.image.name} />
+        )}
+      </dialog>
+    </div>
   );
 }

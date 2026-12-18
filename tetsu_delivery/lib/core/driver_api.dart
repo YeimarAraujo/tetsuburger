@@ -57,22 +57,27 @@ class DriverApi {
   final String _baseUrl;
 
   Future<DashboardData> dashboard() async {
-    final driver = Driver.fromJson(
-      await call('GET', 'me') as Map<String, dynamic>,
-    );
-    if (!driver.dispatchEnabled) return DashboardData(driver: driver);
-    final active =
-        await call('GET', 'active-delivery') as Map<String, dynamic>?;
-    if (active != null) {
-      return DashboardData(
-        driver: driver,
-        active: Delivery.fromJson(active, active: true),
+    final payload =
+        await call('POST', 'shift', body: {}) as Map<String, dynamic>;
+    final assigned = (payload['assigned'] as List)
+        .map((v) => Delivery.fromJson(v as Map<String, dynamic>, active: true))
+        .toList();
+    final pending = assigned
+        .where((o) => !o.received)
+        .map((o) => o.id)
+        .toList();
+    if (pending.isNotEmpty) {
+      unawaited(
+        call('POST', 'received', body: {'ids': pending}).catchError((_) {
+          return null;
+        }),
       );
     }
-    if (!driver.available) return DashboardData(driver: driver);
     return DashboardData(
-      driver: driver,
-      offers: _deliveries(await call('GET', 'offers')),
+      driver: Driver.fromJson(payload['driver']),
+      active: assigned.firstOrNull,
+      assigned: assigned,
+      offers: _deliveries(payload['offers']),
     );
   }
 
