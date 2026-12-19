@@ -6,6 +6,7 @@ import {contact} from "@/features/delivery/logistics";
 import styles from "@/features/delivery/reparto.module.css";
 import {Bike,Route,History,UserRound,Phone,MapPin,MessageCircle} from "lucide-react";
 import { LabMap } from "./lab-map";
+import { LocationPermission } from "./location-permission";
 export function DriverLab({
   token,
   db,
@@ -131,6 +132,7 @@ export function DriverLab({
   }, [gps, current, lab, token]);
   return (
     <>
+      <LocationPermission key={current ?? "inicio"} hint={current ? "GPS de prueba con la app visible" : "Solo comprueba el permiso"} onGranted={current ? () => toggle(true) : undefined} />
       <section>
         <strong>PRUEBA · {current}</strong>
         {v&&<nav className={styles.tabs} aria-label="Reparto de prueba">{([["Pedidos",Bike],["Mi ruta",Route],["Historial",History],["Perfil",UserRound]] as const).map(([label,Icon],i)=><button key={label} aria-pressed={tab===i} onClick={()=>select(i)}><Icon size={19}/>{label}</button>)}</nav>}

@@ -1,15 +1,41 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { it, expect, vi } from "vitest";
-import {ticket} from "../../components/admin/orders/kitchen-ticket";
+import {createElement} from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import {KitchenTicket,ticket} from "../../components/admin/orders/kitchen-ticket";
 import type {BoardOrder} from "@/components/admin/orders/orders-board";
 
-vi.mock("@/components/ui/button",()=>({Button:vi.fn()}));
+vi.mock("@/components/ui/button",()=>({Button:({children}:{children:React.ReactNode})=>children}));
 vi.mock("@/lib/order-edit",()=>import("../../lib/order-edit"));
 vi.mock("@/lib/payments",()=>import("../../lib/payments"));
 vi.mock("@/lib/addons",()=>import("../../lib/addons"));
 vi.mock("@/lib/format",()=>import("../../lib/format"));
 vi.mock("@/features/orders/consumption-actions",()=>({getOrderConsumptionBreakdown:vi.fn()}));
+
+it.each([
+  ["WEB","PENDIENTE",1,true],
+  ["WEB","CONFIRMADO",1,true],
+  ["MANUAL","CONFIRMADO",1,true],
+  ["WEB","CANCELADO",1,false],
+  ["WEB","PENDIENTE",0,false],
+] as const)("comanda %s %s con %i productos", (origin,status,count,visible)=>{
+  const order={origin,status,items:Array(count).fill({})} as unknown as BoardOrder;
+  const html=renderToStaticMarkup(createElement(KitchenTicket,{order}));
+  expect(html.includes("Comanda")).toBe(visible);
+});
+
+it.each(["RECOGIDA","LOCAL","DOMICILIO"])("identifica la recogida en la comanda de %s",delivery_type=>{
+  const lines:string[]=[];
+  const ctx={measureText:(s:string)=>({width:s.length*12}),fillRect:vi.fn(),fillText:(s:string)=>lines.push(s)};
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>ctx,toDataURL:()=>"data:image/png;base64,AQ=="})});
+  try {
+    const order={order_number:12,customer_name:"Ana",origin:"WEB",status:"PENDIENTE",delivery_type,created_at:"2026-12-17T12:00:00Z",payment_method:"TRANSFERENCIA",items:[{product_name:"Combo",quantity:1,unit_price:20000}],total:20000,subtotal:20000} as unknown as BoardOrder;
+    ticket(order,"Comanda",[]);
+    expect(lines.includes("RECOGER EN EL LOCAL")).toBe(delivery_type==="RECOGIDA");
+    expect(lines).toContain("PENDIENTE DE CONFIRMACIÓN");
+  }finally{vi.unstubAllGlobals()}
+});
 
 it("la PWA visible no solicita silencio y vibración simultáneos",async()=>{
   const listeners:Record<string,(e:unknown)=>void>={};
