@@ -109,15 +109,17 @@ export function ticket(
   const divider = () => add("________________________", 20);
 
   const isDelivery = order.delivery_type === "DOMICILIO";
+  const isPickup = order.delivery_type === "RECOGIDA";
   const num = order.origin === "PRUEBA" ? order.id : formatOrderNumber(order.order_number);
 
   /* ── Encabezado ── */
   if (order.origin === "PRUEBA") add("PRUEBA · NO PREPARAR", 28);
   add("TETSU BURGER", 28, { center: true });
   add("COMANDA " + num, 28, { center: true });
+  if (isPickup) add("RECOGER EN EL LOCAL", 18, { center: true, invert: true });
+  if (order.status === "PENDIENTE") add("PENDIENTE DE CONFIRMACIÓN", 22, { center: true });
   add(
-    (isDelivery ? "Domicilio" : order.delivery_type === "LOCAL" ? "Local" : "Recogida") +
-    " · " +
+    (isPickup ? "" : isDelivery ? "Domicilio · " : "Local · ") +
     new Date(order.created_at).toLocaleString("es-CO", {
       timeZone: "America/Bogota",
       dateStyle: "short",
@@ -299,6 +301,7 @@ export function KitchenTicket({
   }, [preview]);
   if (
     ![
+      "PENDIENTE",
       "CONFIRMADO",
       "EN_PREPARACION",
       "LISTO",

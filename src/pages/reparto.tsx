@@ -1,4 +1,5 @@
 import { DriverLab } from "@/components/driver-lab";
+import { LocationPermission } from "@/components/location-permission";
 import { requestLab } from "@/features/delivery/use-lab";
 import { StreetMap } from "@/components/street-map";
 import type { DeliveryPoint } from "@/components/delivery-point-map";
@@ -17,7 +18,6 @@ import {
   Navigation,
   Wallet,
   Power,
-  Satellite,
   PackageCheck,
 } from "lucide-react";
 import Head from "next/head";
@@ -121,6 +121,7 @@ async function api<T>(token: string, path: string, body?: object): Promise<T> {
 
 function Tracking({ job, token }: { job: Job; token: string }) {
   const [enabled, setEnabled] = useState(true);
+  const [retry, restart] = useState(0);
   const [note, setNote] = useState("");
   useEffect(() => {
     if (!enabled || !navigator.geolocation) return;
@@ -190,35 +191,33 @@ function Tracking({ job, token }: { job: Job; token: string }) {
             sending = false;
           }
         },
-        () => fail("Revisa el permiso de ubicación y vuelve a intentarlo."),
+        (error) => {
+          sending = false;
+          if (!live || document.hidden) return;
+          if (error.code === 1) fail("GPS bloqueado. Revisa el permiso de ubicación.");
+          else setNote("Buscando señal GPS…");
+        },
         { timeout: 10000, enableHighAccuracy: true },
       );
     }
     locate();
+    document.addEventListener("visibilitychange", locate);
+    window.addEventListener("online", locate);
     const timer = setInterval(locate, job.id === "shift" ? 30000 : 1000);
     return () => {
       live = false;
+      document.removeEventListener("visibilitychange", locate);
+      window.removeEventListener("online", locate);
       clearInterval(timer);
     };
-  }, [enabled, job.id, job.version, token]);
+  }, [enabled, job.id, job.version, token, retry]);
   return (
     <>
-      <span className={cx(styles.chip, enabled ? styles.chipLive : styles.chipWarn)}>
-        <Satellite size={14} />
-        {enabled ? "GPS activo" : "GPS pausado"}
-      </span>
-      {!enabled && (
-        <button
-          className={styles.btnSoft}
-          style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }}
-          onClick={() => {
-            setNote("");
-            setEnabled(true);
-          }}
-        >
-          Reintentar GPS
-        </button>
-      )}
+      <LocationPermission hint="GPS de turno · Mantén la app visible" onGranted={() => {
+        setNote("");
+        setEnabled(true);
+        restart(n => n + 1);
+      }} />
       {note && (
         <small role="status" style={{ width: "100%" }}>
           {note} · El GPS funciona con la app visible y se pausa al abrir otra
@@ -784,6 +783,11 @@ function Shift({ session }: { session: Session }) {
         ))}
       </nav>
 
+      {view?.driver.available && view.driver.tracking ? (
+        <Tracking job={active ?? ({ id: "shift", version: 0 } as Job)} token={token} />
+      ) : (
+        <LocationPermission hint={view?.driver.available ? "Seguimiento pausado por el negocio" : "Solo verifica el permiso. No comparte tu posición."} />
+      )}
       {message && (
         <section className={styles.card}>
           <p role="alert">{message}</p>
@@ -806,12 +810,6 @@ function Shift({ session }: { session: Session }) {
               <span className={styles.dot} />
               {connected ? "En vivo" : "Reconectando · actualización periódica"}
             </span>
-            {view.driver.available && view.driver.tracking && (
-              <Tracking
-                job={active ?? ({ id: "shift", version: 0 } as Job)}
-                token={token}
-              />
-            )}
             {view.assigned.length > 1 && (
               <select
                 aria-label="Pedido"

@@ -220,6 +220,35 @@
   transition: transform 0.12s ease, opacity 0.12s ease, background 0.12s ease;
 }
 
+.locationBar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  margin: 8px 0;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.locationBar small {
+  flex: 1 1 118px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.shell button.locationButton {
+  background: var(--accent);
+  color: white;
+  font-size: 13px;
+  padding: 0 13px;
+  min-height: 44px;
+  border-radius: 14px;
+}
+
 .shell button:active:not(:disabled) {
   transform: scale(0.98);
 }
