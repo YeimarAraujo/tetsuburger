@@ -5,7 +5,7 @@ workflows:
     max_build_duration: 35
     working_directory: tetsu_delivery
     environment:
-      flutter: stable
+      flutter: "3.44.0"
       xcode: latest
       groups:
         - tetsu_ios
@@ -15,6 +15,7 @@ workflows:
           set -eu
           test -n "${SUPABASE_URL:-}"
           test -n "${SUPABASE_PUBLISHABLE_KEY:-}"
+          flutter --version
           flutter pub get
       - name: Validar app
         script: |
