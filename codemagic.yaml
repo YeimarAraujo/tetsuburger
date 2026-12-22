@@ -1,0 +1,46 @@
+workflows:
+  tetsu-iphone:
+    name: Tetsu Delivery iOS sin firma
+    instance_type: mac_mini_m2
+    max_build_duration: 35
+    working_directory: tetsu_delivery
+    environment:
+      flutter: "3.44.0"
+      xcode: latest
+      groups:
+        - tetsu_ios
+    scripts:
+      - name: Verificar configuración pública
+        script: |
+          set -eu
+          test -n "${SUPABASE_URL:-}"
+          test -n "${SUPABASE_PUBLISHABLE_KEY:-}"
+          flutter --version
+          flutter pub get
+      - name: Validar app
+        script: |
+          set -eu
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - name: Compilar para iPhone físico
+        script: |
+          set -eu
+          flutter build ios --release --no-codesign --no-pub \
+            --dart-define=APP_ENV=production \
+            --dart-define=DELIVERY_GPS_ENABLED=true \
+            --dart-define=TETSU_API_BASE_URL=https://tetsuburger.vercel.app \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+      - name: Preparar IPA para xtool
+        script: |
+          set -eu
+          cd build/ios/iphoneos
+          test -f Runner.app/Runner
+          plutil -lint Runner.app/Info.plist
+          mkdir -p Payload
+          ditto Runner.app Payload/Runner.app
+          ditto -c -k --keepParent Payload Tetsu-unsigned.ipa
+          unzip -tq Tetsu-unsigned.ipa
+          shasum -a 256 Tetsu-unsigned.ipa
+    artifacts:
+      - tetsu_delivery/build/ios/iphoneos/Tetsu-unsigned.ipa
