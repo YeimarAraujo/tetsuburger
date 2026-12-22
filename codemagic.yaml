@@ -40,8 +40,12 @@ workflows:
           plutil -lint Runner.app/Info.plist
           mkdir -p Payload
           ditto Runner.app Payload/Runner.app
-          ditto -c -k --keepParent Payload Tetsu-unsigned.ipa
-          unzip -tq Tetsu-unsigned.ipa
-          shasum -a 256 Tetsu-unsigned.ipa
+          # Use the same absolute path for packaging and artifact collection.
+          ipa="$HOME/tetsu-artifacts/Tetsu-unsigned.ipa"
+          mkdir -p "$(dirname "$ipa")"
+          ditto -c -k --keepParent Payload "$ipa"
+          test -s "$ipa"
+          unzip -tq "$ipa"
+          shasum -a 256 "$ipa"
     artifacts:
-      - tetsu_delivery/build/ios/iphoneos/Tetsu-unsigned.ipa
+      - $HOME/tetsu-artifacts/Tetsu-unsigned.ipa
