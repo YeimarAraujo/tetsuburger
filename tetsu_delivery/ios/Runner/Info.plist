@@ -14,7 +14,7 @@
   <string>Comparte tu ubicación con Tetsu durante el turno que activaste, incluso con la pantalla bloqueada.</string>
   <key>UIBackgroundModes</key><array><string>location</string></array>
   <key>NSLocationWhenInUseUsageDescription</key>
-	<string>Si activas compartir ubicación, Tetsu Burger verá tu posición durante la entrega mientras uses la app.</string>
+	<string>Tetsu Burger recibe tu ubicación durante el turno o ensayo activo, incluso si cambias de app o bloqueas la pantalla. Sal del turno o del ensayo para detener el envío.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>tel</string>

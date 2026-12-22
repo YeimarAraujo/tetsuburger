@@ -1,5 +1,6 @@
 import '../deliveries/dispatch_ui.dart';
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -361,15 +362,24 @@ class _LabState extends State<LabScreen> {
       setState(() => gpsText = 'Esperando posición…');
       gps =
           Geolocator.getPositionStream(
-            locationSettings: AndroidSettings(
-              intervalDuration: const Duration(seconds: 1),
-              accuracy: LocationAccuracy.high,
-              foregroundNotificationConfig: const ForegroundNotificationConfig(
-                notificationTitle: 'PRUEBA · Tetsu',
-                notificationText: 'GPS de ensayo activo',
-                enableWakeLock: true,
-              ),
-            ),
+            locationSettings: defaultTargetPlatform == TargetPlatform.iOS
+                ? AppleSettings(
+                    accuracy: LocationAccuracy.high,
+                    activityType: ActivityType.automotiveNavigation,
+                    distanceFilter: 0,
+                    allowBackgroundLocationUpdates: true,
+                    showBackgroundLocationIndicator: true,
+                  )
+                : AndroidSettings(
+                    intervalDuration: const Duration(seconds: 1),
+                    accuracy: LocationAccuracy.high,
+                    foregroundNotificationConfig:
+                        const ForegroundNotificationConfig(
+                          notificationTitle: 'PRUEBA · Tetsu',
+                          notificationText: 'GPS de ensayo activo',
+                          enableWakeLock: true,
+                        ),
+                  ),
           ).listen(
             (fix) async {
               if (sending ||
