@@ -20,7 +20,8 @@ workflows:
       - name: Validar app
         script: |
           set -eu
-          flutter analyze --no-pub
+          # iOS genera copias de plugins y sus pruebas en build/ios/SourcePackages.
+          flutter analyze --no-pub lib test
           flutter test --no-pub
       - name: Compilar para iPhone físico
         script: |
