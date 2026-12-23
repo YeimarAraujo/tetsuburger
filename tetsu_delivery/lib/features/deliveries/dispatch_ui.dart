@@ -2,25 +2,37 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class DispatchNav extends StatelessWidget {
-  const DispatchNav(this.index, this.select, {super.key});
+  const DispatchNav(this.index, this.select, {super.key, this.route});
   final int index;
+  final VoidCallback? route;
   final ValueChanged<int> select;
   @override
   Widget build(BuildContext context) => NavigationBar(
-    selectedIndex: index,
-    onDestinationSelected: select,
-    destinations: const [
-      NavigationDestination(
+    selectedIndex: route != null && index > 0 ? index + 1 : index,
+    onDestinationSelected: (i) {
+      if (route != null && i == 1) {
+        route!();
+        return;
+      }
+      select(route != null && i > 1 ? i - 1 : i);
+    },
+    destinations: [
+      const NavigationDestination(
         icon: Icon(Icons.delivery_dining_outlined),
         selectedIcon: Icon(Icons.delivery_dining),
         label: 'Pedidos',
       ),
-      NavigationDestination(
+      if (route != null)
+        const NavigationDestination(
+          icon: Icon(Icons.route_outlined),
+          label: 'Mi ruta',
+        ),
+      const NavigationDestination(
         icon: Icon(Icons.receipt_long_outlined),
         selectedIcon: Icon(Icons.receipt_long),
         label: 'Historial',
       ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.person_outline),
         selectedIcon: Icon(Icons.person),
         label: 'Perfil',

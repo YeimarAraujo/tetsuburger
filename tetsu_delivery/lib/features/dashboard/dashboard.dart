@@ -17,6 +17,8 @@ import '../navigation/route_screen.dart';
 import '../notifications/driver_push.dart';
 import '../lab/lab_screen.dart';
 
+part 'shift_cards.dart';
+
 class DriverDashboard extends ConsumerStatefulWidget {
   const DriverDashboard({super.key, required this.userId, this.email});
   final String userId;
@@ -314,6 +316,10 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
   @override
   Widget build(BuildContext context) {
     final snapshot = ref.watch(dashboardProvider);
+    final current = snapshot.value;
+    final routeOrder =
+        current?.assigned.where((o) => o.id == selected).firstOrNull ??
+        current?.active;
     ref.listen(dashboardProvider, (_, next) {
       if (next.hasError && next.error is DriverFailure) {
         if ((next.error as DriverFailure).unauthorized) {
@@ -362,7 +368,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     });
     return Scaffold(
       appBar: AppBar(
-        title: const BrandMark(),
+        title: const FittedBox(fit: BoxFit.scaleDown, child: BrandMark()),
         actions: [
           IconButton(
             tooltip: 'Actualizar turno',
@@ -371,63 +377,79 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
           ),
         ],
       ),
-      bottomNavigationBar: DispatchNav(page, (index) {
-        if (index == 1) ref.invalidate(historyProvider);
-        setState(() => page = index);
-      }),
-      body: SafeArea(
-        child: switch (page) {
-          1 => const _History(),
-          2 => _profile(snapshot.value?.driver),
-          _ => snapshot.when(
-            skipError: false,
-            data: _turn,
-            loading: () => const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text('Consultando tu turno…'),
-                ],
-              ),
-            ),
-            error: (error, _) => ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                if (pending != null)
-                  const _Banner('Entrega pendiente de sincronización.'),
-                _Banner(
-                  error is DriverFailure
-                      ? (error.status == null
-                            ? error.message
-                            : '${error.message} (HTTP ${error.status})')
-                      : 'No pudimos cargar el estado del turno.',
-                ),
-                if (lastActive case final Delivery order
-                    when error is DriverFailure && error.offline) ...[
-                  _OrderTitle(order),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed:
-                        busy || !order.canCompleteInApp || pending != null
-                        ? null
-                        : () => complete(order),
-                    child: Text(
-                      order.requiresOperator
-                          ? 'Cierre a cargo del operador'
-                          : 'Registrar entrega pendiente',
-                    ),
-                  ),
-                ],
-                OutlinedButton(
-                  onPressed: refresh,
-                  child: const Text('Reintentar'),
-                ),
-              ],
-            ),
-          ),
+      bottomNavigationBar: DispatchNav(
+        page,
+        (index) {
+          if (index == 1) ref.invalidate(historyProvider);
+          setState(() => page = index);
         },
+        route: routeOrder == null
+            ? null
+            : () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      RouteScreen(order: routeOrder, api: api, gps: gps),
+                ),
+              ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: SafeArea(
+            child: switch (page) {
+              1 => const _History(),
+              2 => _profile(snapshot.value?.driver),
+              _ => snapshot.when(
+                skipError: false,
+                data: _turn,
+                loading: () => const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 16),
+                      Text('Consultando tu turno…'),
+                    ],
+                  ),
+                ),
+                error: (error, _) => ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    if (pending != null)
+                      const _Banner('Entrega pendiente de sincronización.'),
+                    _Banner(
+                      error is DriverFailure
+                          ? (error.status == null
+                                ? error.message
+                                : '${error.message} (HTTP ${error.status})')
+                          : 'No pudimos cargar el estado del turno.',
+                    ),
+                    if (lastActive case final Delivery order
+                        when error is DriverFailure && error.offline) ...[
+                      _OrderTitle(order),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed:
+                            busy || !order.canCompleteInApp || pending != null
+                            ? null
+                            : () => complete(order),
+                        child: Text(
+                          order.requiresOperator
+                              ? 'Cierre a cargo del operador'
+                              : 'Registrar entrega pendiente',
+                        ),
+                      ),
+                    ],
+                    OutlinedButton(
+                      onPressed: refresh,
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
+              ),
+            },
+          ),
+        ),
       ),
     );
   }
@@ -452,7 +474,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         padding: const EdgeInsets.all(18),
         children: [
           Material(
-            color: const Color(0xff202925),
+            color: const Color(0xff151311),
             borderRadius: BorderRadius.circular(24),
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -477,6 +499,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                       ),
                     ),
                     const SizedBox(height: 10),
+                    _Metrics(data),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(
@@ -632,7 +655,39 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 12),
-          _OrderTitle(order),
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: _coal,
+              borderRadius: BorderRadius.circular(17),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Pedido #${order.number} · ${order.neighborhood}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Tu tarifa',
+                  style: TextStyle(color: Colors.white70),
+                ),
+                Text(
+                  money(order.rate),
+                  style: const TextStyle(
+                    color: _tangerine,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (!order.accepted)
             FilledButton.icon(
               onPressed: busy ? null : () => accept(order),
@@ -657,7 +712,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
               'Entrega el efectivo en caja para que el operador confirme el pedido.',
             ),
           if ((order.cash ?? 0) > 0)
-            Text('Por recaudar · ${money(order.cash)}'),
+            ChangeCard(order.cash!, key: ValueKey((order.id, order.cash))),
           const SizedBox(height: 12),
           if (order.accepted)
             FilledButton(
@@ -814,6 +869,7 @@ class _History extends ConsumerWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(18),
             children: [
+              _Earnings(orders),
               Text(
                 'Últimas 50 · ${orders.length} entregas',
                 style: Theme.of(context).textTheme.titleLarge,

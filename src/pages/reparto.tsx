@@ -357,6 +357,43 @@ function RideMap({ job, token }: { job: Job; token: string }) {
     </>
   );
 }
+function Change({due}:{due:number}) {
+  const [paid,setPaid]=useState("");
+  const diff=Number(paid)-due;
+  return <details className={styles.change}>
+    <summary>Calcular vueltas</summary>
+    <label>Recibido en efectivo
+      <input inputMode="numeric" value={paid} placeholder="Pesos sin puntos" onChange={e=>setPaid(e.target.value.replace(/\D/g,"").slice(0,9))}/>
+    </label>
+    <div className={styles.actions}>
+      {[due,...[20000,50000,100000].filter(v=>v>due)].map(v=><button key={v} className={styles.btnSoft} onClick={()=>setPaid(String(v))}>{v===due?"Exacto":money(v)}</button>)}
+    </div>
+    <output>{paid && (diff<0?"Faltan ":"Devolver ")+money(Math.abs(diff))}</output>
+  </details>
+}
+
+function Earnings({jobs}:{jobs:Job[]}) {
+  const [selected,choose]=useState<number|null>(null);
+  const fmt=new Intl.DateTimeFormat("es-CO",{timeZone:"America/Bogota",day:"numeric",month:"short",year:"numeric"});
+  const days=Array.from({length:7},(_,i)=>{
+    const date=new Date(Date.now()-(6-i)*86400000);
+    return {date,label:fmt.format(date),value:0};
+  });
+  for(const j of jobs){
+    const d=j.delivered_at && days.find(x=>x.label===fmt.format(new Date(j.delivered_at!)));
+    if(d) d.value+=j.rate;
+  }
+  const peak=Math.max(1,...days.map(d=>d.value));
+  return <div className={styles.earnings}>
+    <span>{selected===null?"Tarifas · últimos 7 días":days[selected].label}</span>
+    <strong>{money(selected===null?days.reduce((s,d)=>s+d.value,0):days[selected].value)}</strong>
+    <div>{days.map((d,i)=><button key={d.label} aria-label={d.label+" · "+money(d.value)} aria-pressed={selected===i} onClick={()=>choose(i===selected?null:i)}>
+      <i style={{height:3+d.value/peak*45}}/>{d.date.toLocaleDateString("es-CO",{weekday:"short",timeZone:"America/Bogota"})}
+    </button>)}</div>
+    {jobs.length>=50 && <small>Solo las últimas 50 entregas. El total puede ser parcial.</small>}
+  </div>
+}
+
 function History({ token }: { token: string }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [query, setQuery] = useState("");
@@ -395,6 +432,7 @@ function History({ token }: { token: string }) {
       <div style={{ paddingTop: 12 }}>
         <span className={styles.eyebrow}>Últimas 50 entregas</span>
         <h1>Historial</h1>
+        {jobs && <Earnings jobs={jobs}/>}
       </div>
       <div className={styles.filters} style={{ marginTop: 12 }}>
         <input
@@ -846,6 +884,11 @@ function Shift({ session }: { session: Session }) {
                   : "DESPACHO PAUSADO"}
               </span>
               <h1>Hola, {view.driver.name}</h1>
+              <div className={styles.metrics}>
+                <div><b>{view.assigned.length}</b>Asignados</div>
+                <div><b>{view.assigned.filter(j=>!j.accepted_at).length}</b>Por aceptar</div>
+                <div><b>{offerCount}</b>Disponibles</div>
+              </div>
               <div className={styles.actions}>
                 <button
                   className={
@@ -962,6 +1005,11 @@ function Shift({ session }: { session: Session }) {
                     {active.accepted_at ? "ACEPTADO" : "NUEVA ASIGNACIÓN"}
                   </span>
                   <h2>Pedido #{active.order_number}</h2>
+                  <div className={styles.earnings}>
+                    <span>Tu tarifa · {active.neighborhood}</span>
+                    <strong>{money(active.rate)}</strong>
+                    {active.address}
+                  </div>
                   <button
                     className={styles.btnPrimary}
                     onClick={() => setTab(1)}
@@ -1097,6 +1145,7 @@ function Shift({ session }: { session: Session }) {
                       ? "Cobrar " + money(active.cash_to_collect)
                       : "Sin cobro en efectivo"}
                 </div>
+                {active.accepted_at && !!active.cash_to_collect && <Change due={active.cash_to_collect}/>}
                 {!active.accepted_at && (
                   <button
                     className={styles.btnPrimary}
@@ -1188,7 +1237,7 @@ export default function Reparto() {
     return () => data.subscription.unsubscribe();
   }, []);
   return (
-    <div className={styles.shell} lang="es">
+    <div className={styles.shell} data-login={!session} lang="es">
       <Head>
         <title>Tetsu Delivery</title>
         <meta name="robots" content="noindex,nofollow" />
@@ -1196,7 +1245,7 @@ export default function Reparto() {
           name="viewport"
           content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
-        <meta name="theme-color" content="#0e3b29" />
+        <meta name="theme-color" content="#151311" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="Tetsu Delivery" />
         <link rel="apple-touch-icon" href="/reparto-180.png" />
@@ -1220,6 +1269,7 @@ export default function Reparto() {
           <>
             <section className={styles.login}>
               <div className={styles.loginHero}>
+                <div className={styles.emblem}><Bike size={58} strokeWidth={1.45}/></div>
                 <span className={styles.eyebrow}>Valledupar · Reparto</span>
                 <h1>Inicia tu turno</h1>
                 <p className={styles.muted}>

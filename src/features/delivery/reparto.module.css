@@ -3,15 +3,15 @@
    tarjetas redondeadas, barra inferior, CTA grande fijo y estados claros. */
 
 .shell {
-  --ink: #0f1b16;
-  --ink-2: #4b5a53;
-  --ink-3: #8a978f;
-  --bg: #f2f4f1;
+  --ink: #171411;
+  --ink-2: #615b56;
+  --ink-3: #69625e;
+  --bg: #f7f6f4;
   --card: #ffffff;
-  --line: #e4e8e5;
-  --brand: #0e8f5a;
-  --brand-dark: #0a6b43;
-  --brand-soft: #e3f5ec;
+  --line: #eae5e1;
+  --brand: #e75012;
+  --brand-dark: #ac3605;
+  --brand-soft: #fff0e7;
   --accent: #ff6a2b;
   --accent-soft: #fff0e8;
   --danger: #d93a3a;
@@ -34,7 +34,7 @@
 }
 
 .shell main {
-  max-width: 520px;
+  max-width: 680px;
   margin: 0 auto;
   min-height: 100dvh;
   padding: 0 16px calc(var(--nav-h) + 28px + env(safe-area-inset-bottom));
@@ -193,11 +193,11 @@
 
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(14, 143, 90, 0.5);
+    box-shadow: 0 0 0 0 rgba(227, 80, 18, 0.5);
   }
 
   50% {
-    box-shadow: 0 0 0 6px rgba(14, 143, 90, 0);
+    box-shadow: 0 0 0 6px rgba(227, 80, 18, 0);
   }
 }
 
@@ -286,7 +286,7 @@
   width: 100%;
   min-height: 58px !important;
   font-size: 17px !important;
-  box-shadow: 0 10px 24px rgba(14, 143, 90, 0.35);
+  box-shadow: 0 10px 24px rgba(227, 80, 18, 0.35);
 }
 
 .actions {
@@ -312,7 +312,7 @@
 
 /* ---------- Interruptor de turno ---------- */
 .shiftCard {
-  background: linear-gradient(145deg, #12261d 0%, #0e3b29 100%);
+  background: #151311;
   color: #fff;
   border-radius: 24px;
   padding: 18px;
@@ -320,7 +320,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: 0 14px 34px rgba(14, 59, 41, 0.35);
+  box-shadow: 0 14px 34px rgba(40, 23, 16, 0.14);
 }
 
 .shiftCard small {
@@ -346,8 +346,8 @@
 }
 
 .shiftCard .btnPrimary {
-  background: #2ee59d !important;
-  color: #06241a !important;
+  background: #e75012 !important;
+  color: #fff !important;
 }
 
 .shiftCard .btnOff {
@@ -370,7 +370,7 @@
   z-index: 50;
   display: flex;
   justify-content: space-around;
-  max-width: 520px;
+  max-width: 680px;
   margin: 0 auto;
   height: calc(var(--nav-h) + env(safe-area-inset-bottom));
   padding: 8px 8px env(safe-area-inset-bottom);
@@ -788,6 +788,48 @@
   line-height: 1.5;
 }
 
+.shell {overflow-wrap:anywhere}
+.shell :is(button,a,summary):focus-visible {outline:3px solid #f98b55;outline-offset:2px}
+.shell[data-login=true] {background:#151311;color:white}
+.shell[data-login=true] main {max-width:490px;padding-bottom:36px}
+.shell[data-login=true] .brand {color:white}
+.shell[data-login=true] .brandTag {background:#30231e;color:#ff935e}
+.login {padding-top:clamp(10px,4vh,52px);gap:24px}
+.loginHero h1 {font-size:clamp(32px,8vw,46px);letter-spacing:-.045em}
+.loginHero .muted {color:#c6bfbb}
+.loginHero .eyebrow {color:#ff8752}
+.emblem {width:110px;aspect-ratio:1;align-self:center;display:grid;place-items:center;color:#ff7136;background:#261f1a;border:1px solid #41312a;border-radius:50%;box-shadow:0 0 0 13px #1c1816;margin:16px 0 24px}
+.login .card,.install {color:var(--ink);background:white}
+.shell .tabs button[aria-pressed=true] {color:white;background:#171411;border-radius:18px}
+.shell .tabs button[aria-pressed=true]::before {display:none}
+.shell .tabs button[aria-pressed=true] svg {color:#ff844c}
+.actions {flex-wrap:wrap}
+.actions>* {min-width:min(112px,100%)}
+.metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:14px}
+.metrics>div {background:#282421;border-radius:13px;padding:12px 8px;color:#e6dcd5;font-size:clamp(11px,3vw,13px)}
+.metrics b {display:block;font-size:23px;color:#ff834d}
+.earnings {background:#151311;color:white;border-radius:22px;padding:20px;margin-top:14px}
+.earnings strong {display:block;color:#ff8043;font-size:32px;letter-spacing:-1px}
+.earnings>div {display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:14px}
+.shell .earnings button {padding:0;min-width:0;background:none;flex-direction:column;justify-content:flex-end;font-size:12px;color:white}
+.earnings i {display:block;background:#736961;width:65%;border-radius:6px}
+.earnings [aria-pressed=true] i,.earnings:not(:has([aria-pressed=true])) button:last-child i {background:#ff6930}
+.earnings small {color:#eee}
+.change {background:#f8f6f3;padding:12px;border-radius:16px;margin-block:12px}
+.change summary {cursor:pointer;font-weight:750;color:#a73506;list-style:none;padding:10px}
+.change summary::-webkit-details-marker {display:none}
+.change summary::after {content:"+";float:right}
+.change[open] summary::after {content:"−"}
+.change .actions {margin-block:10px}
+.change output {font-weight:800}
+.shell .cash:not(.cashPaid) {background:#151311;color:#ff955c;padding:16px;border-radius:16px;font-size:18px}
+.mapBox {border-radius:20px}
+.mapBox > div:first-child {height:clamp(250px,48dvh,520px) !important}
+.routeStats {background:#171411;color:white;border-radius:14px;padding:12px;flex-wrap:wrap}
+.routeStats small {color:#ff9a68}
+.offer,.entry,.card {box-shadow:0 3px 12px #37221306}
+@media(max-height:600px){.emblem{display:none}.login{padding-top:0}}
+@media(max-width:380px){.shell main{padding-inline:10px}.brandTag{display:none}.filters{flex-wrap:wrap}.contacts{display:flex;flex-wrap:wrap}.contacts a{flex:1 1 100px}}
 .shell [hidden] {
   display: none !important;
 }

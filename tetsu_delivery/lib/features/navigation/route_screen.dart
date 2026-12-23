@@ -224,7 +224,9 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
                           Text('Recogida · $pickup'),
                         const SizedBox(height: 12),
                         SizedBox(
-                          height: MediaQuery.sizeOf(context).height * .47,
+                          height: (MediaQuery.sizeOf(context).height * .47)
+                              .clamp(230.0, 530.0)
+                              .toDouble(),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(22),
                             child: FlutterMap(
@@ -254,7 +256,7 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
                                     polylines: [
                                       Polyline(
                                         points: points,
-                                        color: const Color(0xff365cff),
+                                        color: const Color(0xffe75012),
                                         strokeWidth: 5,
                                       ),
                                     ],

@@ -84,92 +84,138 @@ class _DriverLoginState extends State<DriverLogin> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xff151311),
     body: SafeArea(
       child: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 430),
-            child: Form(
-              key: form,
-              child: AutofillGroup(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: BrandMark(size: 64),
-                    ),
-                    const SizedBox(height: 40),
-                    Text(
-                      'Ingresa a tu turno',
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text('Usa la cuenta asignada por Tetsu Burger.'),
-                    const SizedBox(height: 24),
-                    TextFormField(
-                      controller: email,
-                      decoration: const InputDecoration(labelText: 'Correo'),
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      textInputAction: TextInputAction.next,
-                      validator: (value) =>
-                          value != null && value.trim().contains('@')
-                          ? null
-                          : 'Escribe tu correo.',
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: password,
-                      autofillHints: const [AutofillHints.password],
-                      decoration: InputDecoration(
-                        labelText: 'Contraseña',
-                        suffixIcon: IconButton(
-                          tooltip: hidden
-                              ? 'Mostrar contraseña'
-                              : 'Ocultar contraseña',
-                          onPressed: () => setState(() => hidden = !hidden),
-                          icon: Icon(
-                            hidden
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                        ),
-                      ),
-                      obscureText: hidden,
-                      onFieldSubmitted: (_) => signIn(),
-                      validator: (value) => value?.isNotEmpty == true
-                          ? null
-                          : 'Escribe tu contraseña.',
-                    ),
-                    if (failure != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            failure!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      onPressed: busy ? null : signIn,
-                      child: Text(busy ? 'Ingresando…' : 'Ingresar'),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Para recuperar el acceso, contacta al administrador.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Theme(
+                  data: ThemeData.dark(),
+                  child: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: BrandMark(size: 46),
+                  ),
                 ),
-              ),
+                if (MediaQuery.sizeOf(context).height > 600 &&
+                    MediaQuery.viewInsetsOf(context).bottom == 0)
+                  Center(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 28),
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xff29211c),
+                        border: Border.all(color: const Color(0xff483028)),
+                      ),
+                      child: const Icon(
+                        Icons.delivery_dining,
+                        size: 64,
+                        color: Color(0xffff7336),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Ingresa a tu turno',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -1,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Form(
+                      key: form,
+                      child: AutofillGroup(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'Usa la cuenta asignada por Tetsu Burger.',
+                            ),
+                            const SizedBox(height: 24),
+                            TextFormField(
+                              controller: email,
+                              decoration: const InputDecoration(
+                                labelText: 'Correo',
+                              ),
+                              keyboardType: TextInputType.emailAddress,
+                              autofillHints: const [AutofillHints.email],
+                              textInputAction: TextInputAction.next,
+                              validator: (value) =>
+                                  value != null && value.trim().contains('@')
+                                  ? null
+                                  : 'Escribe tu correo.',
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: password,
+                              autofillHints: const [AutofillHints.password],
+                              decoration: InputDecoration(
+                                labelText: 'Contraseña',
+                                suffixIcon: IconButton(
+                                  tooltip: hidden
+                                      ? 'Mostrar contraseña'
+                                      : 'Ocultar contraseña',
+                                  onPressed: () =>
+                                      setState(() => hidden = !hidden),
+                                  icon: Icon(
+                                    hidden
+                                        ? Icons.visibility_outlined
+                                        : Icons.visibility_off_outlined,
+                                  ),
+                                ),
+                              ),
+                              obscureText: hidden,
+                              onFieldSubmitted: (_) => signIn(),
+                              validator: (value) => value?.isNotEmpty == true
+                                  ? null
+                                  : 'Escribe tu contraseña.',
+                            ),
+                            if (failure != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 12),
+                                child: Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    failure!,
+                                    style: TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.error,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 24),
+                            FilledButton(
+                              onPressed: busy ? null : signIn,
+                              child: Text(busy ? 'Ingresando…' : 'Ingresar'),
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Para recuperar el acceso, contacta al administrador.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
