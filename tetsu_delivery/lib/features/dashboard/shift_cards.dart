@@ -1,7 +1,9 @@
 part of 'dashboard.dart';
 
-const _tangerine = Color(0xffff844c);
-const _coal = Color(0xff151311);
+const _tangerine = Color(0xffbf400a);
+const _ink = Color(0xff171411);
+const _secondaryInk = Color(0xff615b56);
+const _warmSurface = Color(0xfffff4ed);
 
 class _Metrics extends StatelessWidget {
   const _Metrics(this.data);
@@ -13,36 +15,51 @@ class _Metrics extends StatelessWidget {
       'Por aceptar': data.assigned.where((d) => !d.accepted).length,
       'Disponibles': data.offers.length,
     };
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final e in counts.entries)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(
-              color: const Color(0xff2c2723),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  e.value.toString(),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w900,
-                    color: _tangerine,
-                    fontSize: 21,
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns =
+            constraints.maxWidth >= 270 &&
+                MediaQuery.textScalerOf(context).scale(12) <= 14
+            ? 3
+            : constraints.maxWidth >= 190
+            ? 2
+            : 1;
+        return Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final e in counts.entries)
+              Container(
+                width: (constraints.maxWidth - 6 * (columns - 1)) / columns,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 10,
                 ),
-                Text(
-                  e.key,
-                  style: const TextStyle(fontSize: 12, color: Colors.white),
+                decoration: BoxDecoration(
+                  color: _warmSurface,
+                  borderRadius: BorderRadius.circular(13),
                 ),
-              ],
-            ),
-          ),
-      ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      e.value.toString(),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: _tangerine,
+                        fontSize: 21,
+                      ),
+                    ),
+                    Text(
+                      e.key,
+                      style: const TextStyle(fontSize: 12, color: _ink),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -66,7 +83,7 @@ class _ChangeCardState extends State<ChangeCard> {
   Widget build(BuildContext context) {
     final diff = (int.tryParse(paid.text) ?? 0) - widget.due;
     return Material(
-      color: _coal,
+      color: _warmSurface,
       borderRadius: BorderRadius.circular(18),
       child: ExpansionTile(
         iconColor: _tangerine,
@@ -74,7 +91,7 @@ class _ChangeCardState extends State<ChangeCard> {
         shape: const Border(),
         title: const Text(
           'Cobrar en efectivo',
-          style: TextStyle(color: Colors.white, fontSize: 14),
+          style: TextStyle(color: _ink, fontSize: 14),
         ),
         subtitle: Text(
           money(widget.due),
@@ -120,7 +137,7 @@ class _ChangeCardState extends State<ChangeCard> {
             Text(
               (diff < 0 ? 'Faltan ' : 'Devolver ') + money(diff.abs()),
               style: const TextStyle(
-                color: Colors.white,
+                color: _ink,
                 fontWeight: FontWeight.bold,
                 fontSize: 19,
               ),
@@ -160,8 +177,9 @@ class _EarningsState extends State<_Earnings> {
       margin: const EdgeInsets.only(bottom: 18),
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: _coal,
-        borderRadius: BorderRadius.circular(24),
+        color: Colors.white,
+        border: Border.all(color: const Color(0xffeae5e1)),
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -170,7 +188,7 @@ class _EarningsState extends State<_Earnings> {
             selected == null
                 ? 'Tarifas · últimos 7 días'
                 : 'Tarifas · ${date.day}/${date.month}',
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(color: _ink),
           ),
           Text(
             money(
@@ -208,18 +226,15 @@ class _EarningsState extends State<_Earnings> {
                               width: 22,
                               decoration: BoxDecoration(
                                 color: (selected ?? 6) == i
-                                    ? _tangerine
-                                    : const Color(0xff736961),
+                                    ? const Color(0xffff6930)
+                                    : const Color(0xffffba91),
                                 borderRadius: BorderRadius.circular(5),
                               ),
                             ),
                             Text(
                               'LMXJVSD'[start.add(Duration(days: i)).weekday -
                                   1],
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                              ),
+                              style: const TextStyle(color: _ink, fontSize: 12),
                             ),
                           ],
                         ),
@@ -232,7 +247,7 @@ class _EarningsState extends State<_Earnings> {
           if (widget.orders.length >= 50)
             const Text(
               'Solo las últimas 50 entregas. El total puede ser parcial.',
-              style: TextStyle(color: Colors.white70),
+              style: TextStyle(color: _secondaryInk),
             ),
         ],
       ),

@@ -167,9 +167,9 @@
 }
 
 .chipLive {
-  background: var(--brand-soft);
+  background: #e7f8ee;
   border-color: transparent;
-  color: var(--brand-dark);
+  color: #127348;
 }
 
 .chipWarn {
@@ -211,7 +211,7 @@
   padding: 0 18px;
   font-weight: 700;
   font-size: 15px;
-  background: var(--ink);
+  background: var(--brand);
   color: #fff;
   display: inline-flex;
   align-items: center;
@@ -312,23 +312,24 @@
 
 /* ---------- Interruptor de turno ---------- */
 .shiftCard {
-  background: #151311;
-  color: #fff;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: 24px;
   padding: 18px;
   margin-top: 12px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: 0 14px 34px rgba(40, 23, 16, 0.14);
+  box-shadow: 0 4px 16px #37221308;
 }
 
 .shiftCard small {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--ink-2);
 }
 
 .shiftCard h1 {
-  color: #fff;
+  color: var(--ink);
 }
 
 .shiftState {
@@ -338,11 +339,11 @@
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: #7ff0b6;
+  color: #127348;
 }
 
 .shiftState.off {
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--ink-2);
 }
 
 .shiftCard .btnPrimary {
@@ -351,13 +352,13 @@
 }
 
 .shiftCard .btnOff {
-  background: rgba(255, 255, 255, 0.14) !important;
-  color: #fff !important;
+  background: #f7f6f4 !important;
+  color: var(--ink-2) !important;
 }
 
 .shiftCard .btnGhost {
-  background: rgba(255, 255, 255, 0.1) !important;
-  color: #fff !important;
+  background: var(--brand-soft) !important;
+  color: var(--brand-dark) !important;
   border-color: transparent !important;
 }
 
@@ -790,31 +791,31 @@
 
 .shell {overflow-wrap:anywhere}
 .shell :is(button,a,summary):focus-visible {outline:3px solid #f98b55;outline-offset:2px}
-.shell[data-login=true] {background:#151311;color:white}
+
 .shell[data-login=true] main {max-width:490px;padding-bottom:36px}
-.shell[data-login=true] .brand {color:white}
-.shell[data-login=true] .brandTag {background:#30231e;color:#ff935e}
+
+.shell[data-login=true] .brandTag {background:var(--brand-soft);color:var(--brand-dark)}
 .login {padding-top:clamp(10px,4vh,52px);gap:24px}
 .loginHero h1 {font-size:clamp(32px,8vw,46px);letter-spacing:-.045em}
-.loginHero .muted {color:#c6bfbb}
-.loginHero .eyebrow {color:#ff8752}
-.emblem {width:110px;aspect-ratio:1;align-self:center;display:grid;place-items:center;color:#ff7136;background:#261f1a;border:1px solid #41312a;border-radius:50%;box-shadow:0 0 0 13px #1c1816;margin:16px 0 24px}
+.loginHero .muted {color:var(--ink-2)}
+.loginHero .eyebrow {color:var(--brand-dark)}
+.emblem {width:110px;aspect-ratio:1;align-self:center;display:grid;place-items:center;color:#ff7136;background:var(--brand-soft);border:1px solid #ffd5bd;border-radius:50%;box-shadow:0 0 0 13px #fff8f3;margin:16px 0 24px}
 .login .card,.install {color:var(--ink);background:white}
-.shell .tabs button[aria-pressed=true] {color:white;background:#171411;border-radius:18px}
+.shell .tabs button[aria-pressed=true] {color:var(--brand-dark);background:var(--brand-soft);border-radius:18px}
 .shell .tabs button[aria-pressed=true]::before {display:none}
-.shell .tabs button[aria-pressed=true] svg {color:#ff844c}
+.shell .tabs button[aria-pressed=true] svg {color:#c83c08}
 .actions {flex-wrap:wrap}
 .actions>* {min-width:min(112px,100%)}
 .metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:14px}
-.metrics>div {background:#282421;border-radius:13px;padding:12px 8px;color:#e6dcd5;font-size:clamp(11px,3vw,13px)}
-.metrics b {display:block;font-size:23px;color:#ff834d}
-.earnings {background:#151311;color:white;border-radius:22px;padding:20px;margin-top:14px}
-.earnings strong {display:block;color:#ff8043;font-size:32px;letter-spacing:-1px}
+.metrics>div {background:#fff4ed;border-radius:13px;padding:12px 8px;color:var(--ink-2);font-size:clamp(11px,3vw,13px)}
+.metrics b {display:block;font-size:23px;color:#bf400a}
+.earnings {background:white;color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 16px #37221308;border-radius:22px;padding:20px;margin-top:14px}
+.earnings strong {display:block;color:#bf400a;font-size:32px;letter-spacing:-1px}
 .earnings>div {display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:14px}
-.shell .earnings button {padding:0;min-width:0;background:none;flex-direction:column;justify-content:flex-end;font-size:12px;color:white}
-.earnings i {display:block;background:#736961;width:65%;border-radius:6px}
+.shell .earnings button {padding:0;min-width:0;background:none;flex-direction:column;justify-content:flex-end;font-size:12px;color:var(--ink-2)}
+.earnings i {display:block;background:#ffba91;width:65%;border-radius:6px}
 .earnings [aria-pressed=true] i,.earnings:not(:has([aria-pressed=true])) button:last-child i {background:#ff6930}
-.earnings small {color:#eee}
+.earnings small {color:var(--ink-2)}
 .change {background:#f8f6f3;padding:12px;border-radius:16px;margin-block:12px}
 .change summary {cursor:pointer;font-weight:750;color:#a73506;list-style:none;padding:10px}
 .change summary::-webkit-details-marker {display:none}
@@ -822,11 +823,11 @@
 .change[open] summary::after {content:"−"}
 .change .actions {margin-block:10px}
 .change output {font-weight:800}
-.shell .cash:not(.cashPaid) {background:#151311;color:#ff955c;padding:16px;border-radius:16px;font-size:18px}
+.shell .cash:not(.cashPaid) {background:#fff4ed;color:var(--brand-dark);padding:16px;border-radius:16px;font-size:18px}
 .mapBox {border-radius:20px}
 .mapBox > div:first-child {height:clamp(250px,48dvh,520px) !important}
-.routeStats {background:#171411;color:white;border-radius:14px;padding:12px;flex-wrap:wrap}
-.routeStats small {color:#ff9a68}
+.routeStats {background:#fff4ed;color:var(--brand-dark);border-radius:14px;padding:12px;flex-wrap:wrap}
+.routeStats small {color:var(--ink-2)}
 .offer,.entry,.card {box-shadow:0 3px 12px #37221306}
 @media(max-height:600px){.emblem{display:none}.login{padding-top:0}}
 @media(max-width:380px){.shell main{padding-inline:10px}.brandTag{display:none}.filters{flex-wrap:wrap}.contacts{display:flex;flex-wrap:wrap}.contacts a{flex:1 1 100px}}

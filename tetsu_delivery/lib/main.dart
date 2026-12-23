@@ -89,11 +89,11 @@ class _TetsuDeliveryState extends State<TetsuDelivery> {
         navigationBarTheme: NavigationBarThemeData(
           height: 72,
           iconTheme: WidgetStateProperty.fromMap({
-            WidgetState.selected: IconThemeData(color: Color(0xffff854d)),
+            WidgetState.selected: IconThemeData(color: Color(0xffc83c08)),
             WidgetState.any: IconThemeData(color: Color(0xff655e59)),
           }),
           backgroundColor: Colors.white,
-          indicatorColor: Color(0xff171411),
+          indicatorColor: Color(0xfffff0e7),
           labelTextStyle: WidgetStatePropertyAll(
             TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),

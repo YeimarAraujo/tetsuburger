@@ -84,7 +84,7 @@ class _DriverLoginState extends State<DriverLogin> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xff151311),
+    backgroundColor: const Color(0xfff7f6f4),
     body: SafeArea(
       child: Center(
         child: SingleChildScrollView(
@@ -96,7 +96,7 @@ class _DriverLoginState extends State<DriverLogin> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Theme(
-                  data: ThemeData.dark(),
+                  data: Theme.of(context),
                   child: const FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
@@ -111,8 +111,8 @@ class _DriverLoginState extends State<DriverLogin> {
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: const Color(0xff29211c),
-                        border: Border.all(color: const Color(0xff483028)),
+                        color: const Color(0xfffff0e7),
+                        border: Border.all(color: const Color(0xffffd5bd)),
                       ),
                       child: const Icon(
                         Icons.delivery_dining,
@@ -125,7 +125,7 @@ class _DriverLoginState extends State<DriverLogin> {
                 const Text(
                   'Ingresa a tu turno',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: Color(0xff171411),
                     fontSize: 32,
                     fontWeight: FontWeight.w900,
                     letterSpacing: -1,
