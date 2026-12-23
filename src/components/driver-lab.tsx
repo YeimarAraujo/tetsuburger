@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
+import {bogotaDate} from "../features/delivery/history-page";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requestLab, useLab } from "@/features/delivery/use-lab";
 import {contact} from "@/features/delivery/logistics";
@@ -28,7 +29,14 @@ export function DriverLab({
   const [alertFeedback, setAlertFeedback] = useState("");
   const [gpsInfo, setGpsInfo] = useState("");
   const links=contact(phone,"Cliente de prueba",v?.drivers[v.me??""]?.name??"Repartidor");
-  const jobs=v?.jobs.filter(j=>tab===2?["Entregado","Cancelado"].includes(j.stage):tab===1?!!j.driver&&!["Entregado","Cancelado"].includes(j.stage):tab===0&&!["Entregado","Cancelado"].includes(j.stage));
+  const filtered=v?.jobs.filter(j=>tab===2?["Entregado","Cancelado"].includes(j.stage):tab===1?!!j.driver&&!["Entregado","Cancelado"].includes(j.stage):tab===0&&!["Entregado","Cancelado"].includes(j.stage));
+  const [day,setDay]=useState(""),[offset,skip]=useState(0);
+  const dateOf=(job:{finishedAt?:string;created:string})=>job.finishedAt||job.created?bogotaDate(new Date(job.finishedAt||job.created)):"Sin fecha";
+  const days=tab===2?[...new Set(filtered?.map(dateOf))].sort().reverse():[];
+  const currentDay=days.includes(day)?day:days[0];
+  const matches=tab===2?filtered?.filter(j=>dateOf(j)===currentDay):filtered;
+  const start=offset<(matches?.length??0)?offset:0;
+  const jobs=tab===2?matches?.slice(start,start+10):matches;
   const scanner = useRef<HTMLInputElement>(null);
   const seen = useRef(new Set<string>());
   const current = v?.code,
@@ -183,9 +191,9 @@ export function DriverLab({
 
       {!v && (
         <section className={styles.card}>
-          <h2>Código de sesión</h2>
+          <h2>Código de sesión</h2><small>Prueba aislada · Sin cambios en caja ni inventario</small>
             <input
-              aria-label="Código de sesión"
+              aria-label="Código de sesión" style={{textAlign:"center",letterSpacing:code?6:0}}
               placeholder="Código de 6 dígitos"
               value={code}
               inputMode="numeric"
@@ -280,7 +288,13 @@ export function DriverLab({
           <LogOut size={18} />Salir de la prueba
         </button>
       )}
-      {v && !profile && !jobs?.length && (
+      {tab===2&&!!matches?.length&&<section className={styles.card}>
+ <select aria-label="Día de prueba" value={currentDay} onChange={e=>{setDay(e.target.value);skip(0)}}>{days.map(d=><option key={d}>{d}</option>)}</select>
+ <h3>{matches.length} finalizados · {matches.filter(j=>j.stage==="Entregado").length} entregados</h3>
+ {start>0&&<button className={styles.btnSoft} onClick={()=>skip(start-10)}>Anterior</button>}
+ {start+10<matches.length&&<button className={styles.btnSoft} onClick={()=>skip(start+10)}>Siguientes 10</button>}
+ </section>}
+ {v && !profile && !jobs?.length && (
         <section className={styles.card}>
           <div className={styles.empty}>
             <Package size={26} />
@@ -299,7 +313,8 @@ export function DriverLab({
               <h2>Pedido #{j.number}</h2>
               <span className={styles.labStage} data-stage={j.stage}>{j.stage}</span>
             </header>
-            <div className={styles.labDetail}><Package />{j.qty} × {j.name}</div>
+{j.stage!=="Cancelado"&&<progress aria-label="Avance de la entrega" max={4} value={j.stage==="Entregado"?4:j.stage==="En camino"?3:j.stage==="Aceptado"?2:1}/>}
+             <div className={styles.labDetail}><Package />{j.qty} × {j.name}</div>
             <div className={styles.labDetail}><MapPin />{j.address}</div>
             {canContact && (
               <>

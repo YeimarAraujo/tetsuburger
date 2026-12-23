@@ -2,6 +2,7 @@ export type Point = { latitude: number; longitude: number };
 export type LabJob = {
   id: string;
   created: string;
+  finishedAt?: string;
   number: number;
   name: string;
   qty: number;
@@ -120,6 +121,7 @@ export function transition(
   )
     j.stage = "Entregado";
   else return false;
+  if (["Entregado","Cancelado"].includes(j.stage)) j.finishedAt = new Date().toISOString();
   j.rev++;
   return true;
 }

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter/services.dart';
 import '../deliveries/dispatch_ui.dart';
 import 'package:geolocator/geolocator.dart';
@@ -259,11 +261,31 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     await queue.save(order);
     try {
       await queue.sync(CompletionIntent(order.id, order.version));
-      notice(
-        order.requiresOperator
-            ? 'Entregado. Falta confirmar el recaudo en caja.'
-            : 'Entrega confirmada.',
-      );
+      if (mounted) {
+        unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              icon: const Icon(
+                Icons.check_circle_rounded,
+                size: 52,
+                color: Colors.teal,
+              ),
+              title: Text('Pedido #${order.number} entregado'),
+              content: Text(
+                'Tarifa · ${money(order.rate)}${order.requiresOperator ? "\nFalta confirmar el recaudo en caja." : ""}',
+                textAlign: TextAlign.center,
+              ),
+              actions: [
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Ver historial'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       if (mounted) setState(() => page = 1);
       if (mounted) ref.invalidate(historyProvider);
     } on DriverFailure catch (error) {
@@ -473,6 +495,13 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(18),
         children: [
+          if (active != null)
+            _active(active)
+          else
+            ListenableBuilder(
+              listenable: gps,
+              builder: (_, child) => _preview(null),
+            ),
           Material(
             color: Colors.white,
             borderRadius: BorderRadius.circular(24),
@@ -608,7 +637,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                 );
               },
             ),
-          if (active != null) _active(active),
+
           if (data.driver.dispatchEnabled && active == null) ...[
             Text(
               'Pedidos disponibles',
@@ -628,6 +657,11 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (order == data.offers.first)
+                        const Text(
+                          'Primero en la lista',
+                          style: TextStyle(color: _tangerine, fontSize: 11),
+                        ),
                       _OrderTitle(order),
                       if (order.distanceMeters case final meters?)
                         Text(
@@ -650,6 +684,66 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     );
   }
 
+  Widget _preview(Delivery? order) {
+    final p = order == null ? gps.position : null;
+    final destination = order?.latitude != null && order?.longitude != null;
+    final center = destination
+        ? LatLng(order!.latitude!, order.longitude!)
+        : p == null
+        ? const LatLng(10.463, -73.253)
+        : LatLng(p.latitude, p.longitude);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: SizedBox(
+        height: 155,
+        child: Stack(
+          children: [
+            FlutterMap(
+              key: ValueKey(center),
+              options: MapOptions(
+                initialCenter: center,
+                initialZoom: p == null && !destination ? 12 : 16,
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.none,
+                ),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.tetsuburger.delivery',
+                ),
+                if (destination || p != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: center,
+                        child: Icon(
+                          destination ? Icons.place : Icons.my_location,
+                          color: _tangerine,
+                          size: 28,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            const Positioned(
+              bottom: 0,
+              right: 0,
+              child: ColoredBox(
+                color: Colors.white,
+                child: Text(
+                  '© OpenStreetMap contributors',
+                  style: TextStyle(fontSize: 10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _active(Delivery order) => Card.outlined(
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -660,9 +754,11 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             order.accepted
                 ? (order.onTheWay ? 'En camino' : 'Aceptado')
                 : 'Nueva asignación',
-            style: Theme.of(context).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.labelMedium,
           ),
           const SizedBox(height: 12),
+          if (order.latitude != null && order.longitude != null)
+            _preview(order),
           Container(
             padding: const EdgeInsets.all(16),
             margin: const EdgeInsets.only(bottom: 12),
@@ -699,6 +795,15 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
               icon: const Icon(Icons.check),
               label: const Text("Aceptar pedido"),
             ),
+          if (order.items.isNotEmpty) ...[
+            const Divider(),
+            for (final item in order.items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(item),
+              ),
+            const Divider(),
+          ],
           StopCard(
             name: order.customerName ?? 'Cliente',
             address: order.address ?? 'Dirección pendiente',
@@ -710,6 +815,16 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             ),
           ),
           if (order.reference != null) Text(order.reference!),
+          if (order.total != null)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Total del pedido'),
+              trailing: Text(money(order.total)),
+              subtitle: (order.transfer ?? 0) > 0
+                  ? Text('Transferencia · ${money(order.transfer)}')
+                  : null,
+            ),
           if (order.paymentMethod != null)
             Text('Pago · ${order.paymentMethod}'),
           if (order.requiresOperator)
@@ -769,10 +884,11 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         style: Theme.of(context).textTheme.headlineSmall,
       ),
       if (widget.email != null) Text(widget.email!),
-      OutlinedButton.icon(
-        onPressed: () => openLab(),
-        icon: const Icon(Icons.science_outlined),
-        label: const Text('Modo prueba · código o QR'),
+      ListTile(
+        tileColor: Colors.white,
+        onTap: () => openLab(),
+        leading: const Icon(Icons.science_outlined),
+        title: const Text('Modo prueba · código o QR'),
       ),
       if (driver != null)
         Text(driver.available ? 'Disponible' : 'Fuera de turno'),
@@ -782,10 +898,11 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         if (!pushReady)
           Text(push.hint, style: Theme.of(context).textTheme.bodySmall),
       ],
-      OutlinedButton.icon(
-        onPressed: pushReady ? null : () => enablePush(ask: true),
-        icon: const Icon(Icons.notifications_outlined),
-        label: Text(
+      ListTile(
+        tileColor: Colors.white,
+        onTap: pushReady ? null : () => enablePush(ask: true),
+        leading: const Icon(Icons.notifications_outlined),
+        title: Text(
           pushReady
               ? 'Notificaciones activadas'
               : push.isIOS && push.local == 'granted'
@@ -807,9 +924,11 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         'Para cambios de cuenta, contacta al administrador de Tetsu Burger.',
       ),
       const SizedBox(height: 16),
-      OutlinedButton(
-        onPressed: busy ? null : signOut,
-        child: const Text('Cerrar sesión'),
+      ListTile(
+        tileColor: Colors.white,
+        onTap: busy ? null : signOut,
+        leading: const Icon(Icons.logout),
+        title: const Text('Cerrar sesión'),
       ),
     ],
   );
@@ -861,65 +980,174 @@ class _Banner extends StatelessWidget {
   );
 }
 
-class _History extends ConsumerWidget {
+class _History extends ConsumerStatefulWidget {
   const _History();
+  @override
+  ConsumerState<_History> createState() => _HistoryState();
+}
+
+class _HistoryState extends ConsumerState<_History> {
+  Timer? debounce;
+  final search = TextEditingController();
+  String q = '', day = '', state = 'all';
+  int page = 0;
+  @override
+  void dispose() {
+    debounce?.cancel();
+    search.dispose();
+    super.dispose();
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ref
-      .watch(historyProvider)
-      .when(
-        data: (orders) => RefreshIndicator(
-          onRefresh: () async => ref.refresh(historyProvider.future),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(18),
+  Widget build(BuildContext context) {
+    final provider = historyProvider((
+      q: q,
+      day: day,
+      state: state,
+      page: page,
+    ));
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(provider);
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text('Historial', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          TextField(
+            controller: search,
+            maxLength: 90,
+            decoration: const InputDecoration(
+              counterText: '',
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Número o barrio',
+            ),
+            onChanged: (v) {
+              debounce?.cancel();
+              debounce = Timer(
+                const Duration(milliseconds: 250),
+                () => setState(() {
+                  q = v.trim();
+                  page = 0;
+                }),
+              );
+            },
+          ),
+          Wrap(
+            spacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              _Earnings(orders),
-              Text(
-                'Últimas 50 · ${orders.length} entregas',
-                style: Theme.of(context).textTheme.titleLarge,
+              OutlinedButton.icon(
+                icon: const Icon(Icons.calendar_today, size: 16),
+                label: Text(day.isEmpty ? 'Fecha' : day),
+                onPressed: () async {
+                  final d = await showDatePicker(
+                    context: context,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now().add(const Duration(days: 1)),
+                  );
+                  if (mounted && d != null) {
+                    setState(() {
+                      day = d.toIso8601String().substring(0, 10);
+                      page = 0;
+                    });
+                  }
+                },
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Tarifas · ${money(orders.fold<num>(0, (n, o) => n + (o.rate ?? 0)))}',
-              ),
-              if (orders.isEmpty)
-                const _Banner('Todavía no tienes entregas registradas.'),
-              for (final order in orders)
-                Card.outlined(
-                  child: ListTile(
-                    title: Text(
-                      'Pedido #${order.number} · ${order.neighborhood}',
-                    ),
-                    subtitle: Text(
-                      [
-                        if (order.deliveredAt != null)
-                          '${MaterialLocalizations.of(context).formatCompactDate(order.deliveredAt!.toLocal())} · ${TimeOfDay.fromDateTime(order.deliveredAt!.toLocal()).format(context)}',
-                        if (order.seconds != null)
-                          '${(order.seconds! / 60).ceil()} min',
-                        order.pendingCash ? 'Pendiente de caja' : 'Entregado',
-                      ].join('\n'),
-                    ),
-                    trailing: Text(money(order.rate)),
+              DropdownButton<String>(
+                value: state,
+                items: const [
+                  DropdownMenuItem(value: 'all', child: Text('Todas')),
+                  DropdownMenuItem(
+                    value: 'pending',
+                    child: Text('Caja pendiente'),
                   ),
-                ),
+                  DropdownMenuItem(value: 'done', child: Text('Sin pendiente')),
+                ],
+                onChanged: (v) => setState(() {
+                  state = v!;
+                  page = 0;
+                }),
+              ),
+              IconButton(
+                tooltip: 'Restablecer',
+                icon: const Icon(Icons.filter_alt_off_outlined),
+                onPressed: () {
+                  debounce?.cancel();
+                  search.clear();
+                  setState(() {
+                    day = q = '';
+                    state = 'all';
+                    page = 0;
+                  });
+                },
+              ),
             ],
           ),
-        ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            _Banner(
-              error is DriverFailure
-                  ? error.message
-                  : 'No fue posible cargar el historial.',
-            ),
-            OutlinedButton(
-              onPressed: () => ref.invalidate(historyProvider),
-              child: const Text('Reintentar'),
-            ),
-          ],
-        ),
-      );
+          ref
+              .watch(provider)
+              .when(
+                loading: () => const LinearProgressIndicator(),
+                error: (e, st) => TextButton(
+                  onPressed: () => ref.invalidate(provider),
+                  child: const Text('Error al consultar · Reintentar'),
+                ),
+                data: (data) => Column(
+                  children: [
+                    Card(
+                      child: ExpansionTile(
+                        title: Text('${data.count} entregas'),
+                        subtitle: Text('Tarifas · ${money(data.total)}'),
+                        children: [_Earnings(data.daily)],
+                      ),
+                    ),
+                    if (data.limited)
+                      const Text(
+                        'Consulta limitada a las últimas 50 entregas.',
+                      ),
+                    if (data.rows.isEmpty)
+                      const _Banner('Sin entregas para esta consulta.'),
+                    for (final order in data.rows)
+                      Card.outlined(
+                        child: ListTile(
+                          title: Text(
+                            'Pedido #${order.number} · ${order.neighborhood}',
+                          ),
+                          subtitle: Text(
+                            [
+                              if (order.deliveredAt != null)
+                                '${MaterialLocalizations.of(context).formatCompactDate(order.deliveredAt!.toUtc().subtract(const Duration(hours: 5)))} · ${TimeOfDay.fromDateTime(order.deliveredAt!.toUtc().subtract(const Duration(hours: 5))).format(context)}',
+                              if (order.seconds != null)
+                                '${(order.seconds! / 60).ceil()} min',
+                              order.pendingCash
+                                  ? 'Pendiente de caja'
+                                  : 'Entregado',
+                            ].join('\n'),
+                          ),
+                          trailing: Text(money(order.rate)),
+                        ),
+                      ),
+                    Wrap(
+                      children: [
+                        if (page > 0)
+                          TextButton(
+                            onPressed: () => setState(() => page--),
+                            child: const Text('Anterior'),
+                          ),
+                        if ((page + 1) * 10 < data.count)
+                          TextButton(
+                            onPressed: () => setState(() => page++),
+                            child: const Text('Siguientes 10'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
 }

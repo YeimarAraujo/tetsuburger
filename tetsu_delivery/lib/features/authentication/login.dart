@@ -107,16 +107,17 @@ class _DriverLoginState extends State<DriverLogin> {
                     MediaQuery.viewInsetsOf(context).bottom == 0)
                   Center(
                     child: Container(
-                      margin: const EdgeInsets.symmetric(vertical: 28),
+                      width: double.infinity,
+                      margin: const EdgeInsets.symmetric(vertical: 18),
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(35),
                         color: const Color(0xfffff0e7),
                         border: Border.all(color: const Color(0xffffd5bd)),
                       ),
                       child: const Icon(
                         Icons.delivery_dining,
-                        size: 64,
+                        size: 78,
                         color: Color(0xffff7336),
                       ),
                     ),
