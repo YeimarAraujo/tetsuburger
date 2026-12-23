@@ -5,8 +5,8 @@
   "start_url": "/reparto",
   "scope": "/reparto",
   "display": "standalone",
-  "background_color": "#fffaf4",
-  "theme_color": "#17251f",
+  "background_color": "#f7f6f4",
+  "theme_color": "#151311",
   "icons": [
     {
       "src": "/reparto-192.png",

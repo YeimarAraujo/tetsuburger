@@ -39,8 +39,8 @@ class _TetsuDeliveryState extends State<TetsuDelivery> {
 
   @override
   Widget build(BuildContext context) {
-    const orange = Color(0xffef5c10);
-    const ink = Color(0xff17211b);
+    const orange = Color(0xffe75012);
+    const ink = Color(0xff171411);
     return MaterialApp(
       title: 'Tetsu Delivery',
       debugShowCheckedModeBanner: false,
@@ -54,7 +54,9 @@ class _TetsuDeliveryState extends State<TetsuDelivery> {
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
-            minimumSize: const Size(48, 40),
+            minimumSize: const Size(48, 48),
+            backgroundColor: orange,
+            foregroundColor: Colors.white,
             iconSize: 18,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             textStyle: const TextStyle(
@@ -66,7 +68,7 @@ class _TetsuDeliveryState extends State<TetsuDelivery> {
             ),
           ),
         ),
-        scaffoldBackgroundColor: const Color(0xfff6f7f9),
+        scaffoldBackgroundColor: const Color(0xfff7f6f4),
         cardTheme: CardThemeData(
           color: Colors.white,
           elevation: 0,
@@ -84,10 +86,14 @@ class _TetsuDeliveryState extends State<TetsuDelivery> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        navigationBarTheme: const NavigationBarThemeData(
-          height: 68,
+        navigationBarTheme: NavigationBarThemeData(
+          height: 72,
+          iconTheme: WidgetStateProperty.fromMap({
+            WidgetState.selected: IconThemeData(color: Color(0xffff854d)),
+            WidgetState.any: IconThemeData(color: Color(0xff655e59)),
+          }),
           backgroundColor: Colors.white,
-          indicatorColor: Color(0xffffe1cf),
+          indicatorColor: Color(0xff171411),
           labelTextStyle: WidgetStatePropertyAll(
             TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),

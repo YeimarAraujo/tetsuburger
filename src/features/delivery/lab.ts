@@ -30,7 +30,7 @@ export type LabDriver = {
   alerts: boolean;
   queuedNotice?: string;
   noticeJob?:string;
-  pushStatus?: "pending" | "denied" | "registration-error" | "missing-config" | "registered";
+  pushStatus?: (typeof import("./ios-alerts").iosModes)[number] | "pending" | "denied" | "registration-error" | "missing-config" | "registered";
   sound?: string;
   gps?: string;
   notice?: string;
