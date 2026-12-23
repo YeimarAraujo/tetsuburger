@@ -17,16 +17,20 @@ class AppConfig {
       defaultTargetPlatform == TargetPlatform.android &&
       const bool.fromEnvironment('DELIVERY_EMBEDDED_MAPS');
 
-  static const firebaseAppId = String.fromEnvironment('FIREBASE_APP_ID');
+  static bool get ios => defaultTargetPlatform == TargetPlatform.iOS;
+  static String get firebaseAppId => ios
+      ? const String.fromEnvironment('FIREBASE_IOS_APP_ID')
+      : const String.fromEnvironment('FIREBASE_APP_ID');
   static const firebaseProjectId = String.fromEnvironment(
     'FIREBASE_PROJECT_ID',
   );
-  static const firebaseApiKey = String.fromEnvironment(
-    'FIREBASE_ANDROID_API_KEY',
-  );
+  static String get firebaseApiKey => ios
+      ? const String.fromEnvironment('FIREBASE_IOS_API_KEY')
+      : const String.fromEnvironment('FIREBASE_ANDROID_API_KEY');
   static const firebaseSenderId = String.fromEnvironment('FIREBASE_SENDER_ID');
   static bool get pushConfigured =>
-      defaultTargetPlatform == TargetPlatform.android &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          (ios && const bool.fromEnvironment('IOS_APNS_ENABLED'))) &&
       firebaseAppId != '' &&
       firebaseProjectId != '' &&
       firebaseApiKey != '' &&

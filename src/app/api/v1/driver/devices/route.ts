@@ -15,9 +15,10 @@ const deviceSchema = z
       .min(20)
       .max(4096)
       .regex(/^[A-Za-z0-9:_-]+$/)
-      .refine((t) => !t.startsWith("web:")),
-    platform: z.literal("android"),
-  })
+      .refine((t) => !t.startsWith("web:") && !t.startsWith("ios:")),
+    platform: z.enum(["android","ios"]),
+  }).refine(v=>v.platform!=="ios" || v.token.length<=4092)
+  .transform(v=>({token:v.platform==="ios"?"ios:"+v.token:v.token}))
   .or(
     z
       .object({ platform: z.literal("web"), subscription })

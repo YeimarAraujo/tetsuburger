@@ -12,6 +12,8 @@ import { type LabState, logLab, transition } from "@/features/delivery/lab";
 import { sendLabAlert } from "@/features/delivery/delivery-push";
 import { streetRoute } from "@/features/delivery/street-route";
 import { rateLimit } from "@/lib/rate-limit";
+import { appleWebPattern, iosModes, iosLabel } from "@/features/delivery/ios-alerts";
+import { pushConfig } from "@/features/delivery/push-config";
 
 const point = z.object({
   latitude: z.number().min(-90).max(90),
@@ -52,7 +54,7 @@ const schema = z.object({
   invitation: z.uuid().optional(),
   target: z.uuid().optional(),
   device: z.uuid().optional(),
-  pushStatus: z.enum(["pending", "denied", "registration-error", "missing-config", "registered"]).optional(),
+  pushStatus: z.enum(["pending", "denied", "registration-error", "missing-config", "registered", ...iosModes]).optional(),
   job: z.uuid().optional(),
   rev: z.number().int().optional(),
   notice: z.uuid().optional(),
@@ -91,6 +93,14 @@ export const POST = driverRoute(async (request) => {
       fail("Espera un momento para reintentar.", 429);
   }
   if (a === "join" && me) await limit("join:" + me, 12);
+  if (a === "join" && me && iosLabel(b.pushStatus) && pushConfig().web) {
+    const web = await db.from("delivery_devices").select("id").eq("courier_id", me)
+      .like("token", appleWebPattern).order("updated_at",{ascending:false}).limit(1).maybeSingle();
+    if(web.data) {
+      b.device=web.data.id;
+      b.pushStatus="ios-pwa";
+    }
+  }
   if (a === "create" && staff?.userId) {
     await limit("new:" + staff.userId, 5);
     await db
@@ -186,7 +196,7 @@ export const POST = driverRoute(async (request) => {
         uid: ctx.userId,
         device: b.device,
         alerts: !!b.device,
-        pushStatus: b.device ? "registered" : b.pushStatus,
+        pushStatus: iosLabel(b.pushStatus) ? b.pushStatus : b.device ? "registered" : b.pushStatus,
         joined: new Date().toISOString(),
       };
       logLab(state, who + " · conectado");
@@ -312,13 +322,13 @@ export const POST = driverRoute(async (request) => {
       const d = state.drivers[alert];
       const status = d.device
         ? await sendLabAlert(alert, d.device, row.code, notice)
-        : d.pushStatus === "missing-config"
+        : iosLabel(d.pushStatus) ?? (d.pushStatus === "missing-config"
           ? "Permiso concedido · Falta configurar Firebase en la APK"
           : d.pushStatus === "denied"
             ? "Avisos desactivados en el dispositivo"
             : d.pushStatus === "registration-error"
               ? "Error al registrar el teléfono · Reintenta desde la app"
-              : "Activa los avisos en el teléfono de prueba";
+              : "Activa los avisos en el teléfono de prueba");
       for (let n = 0; n < 4; n++) {
         const fresh = await db
           .from("dispatch_labs")
@@ -366,6 +376,7 @@ export const POST = driverRoute(async (request) => {
               name: d.name,
               joined: d.joined,
               alerts: d.alerts,
+              pushStatus: d.pushStatus,
               ack: d.ack,
               notice: d.notice,
               sound: d.sound,

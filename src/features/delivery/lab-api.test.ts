@@ -19,6 +19,8 @@ vi.mock("@/features/delivery/driver-api", async () => {
   };
 });
 vi.mock("@/features/delivery/lab", () => import("./lab"));
+vi.mock("@/features/delivery/ios-alerts", () => import("./ios-alerts"));
+vi.mock("@/features/delivery/push-config", () => ({pushConfig:()=>({web:false})}));
 vi.mock("@/features/delivery/delivery-push", () => ({ sendLabAlert: vi.fn() }));
 vi.mock("@/features/delivery/street-route", () => ({ streetRoute: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({
@@ -102,7 +104,9 @@ it("cliente, administrador y domi completan un ensayo sin escribir pedidos de pr
   const job = added.data.jobs[0].id;
   const code = row.code;
   expect((await call("driver", "read", { code })).status).toBe(403);
-  expect((await call("driver", "join", { code })).data.me).toBe(domi);
+  const joined=await call("driver", "join", { code, pushStatus:"ios-local" });
+  expect(joined.data.me).toBe(domi);
+  expect(joined.data.drivers[domi]).toMatchObject({alerts:false,pushStatus:"ios-local"});
   for (let rev = 0; rev < 3; rev++)
     expect((await call("admin", "next", { job, rev })).status).toBe(200);
   expect(

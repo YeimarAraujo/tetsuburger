@@ -113,7 +113,7 @@ class _LabState extends State<LabScreen> {
   String get driverName =>
       data?['drivers']?[data?['me']]?['name'] ?? 'Repartidor';
   Map<String, dynamic> get enrollment => {
-    'pushStatus': widget.push.status,
+    'pushStatus': widget.push.labStatus,
     if (widget.push.deviceId != null) 'device': widget.push.deviceId,
   };
   Future<void> activateAlerts() async {
@@ -143,13 +143,21 @@ class _LabState extends State<LabScreen> {
           ? null
           : TextButton(
               onPressed: activating || busy ? null : activateAlerts,
-              child: Text(activating ? '…' : 'Activar avisos'),
+              child: Text(
+                activating
+                    ? '…'
+                    : widget.push.isIOS && widget.push.local == 'granted'
+                    ? 'Revisar'
+                    : 'Activar avisos',
+              ),
             ),
       subtitle: widget.push.status == 'denied'
           ? TextButton(
               onPressed: Geolocator.openAppSettings,
               child: const Text('Abrir ajustes'),
             )
+          : widget.push.isIOS && widget.push.deviceId == null
+          ? Text(widget.push.hint)
           : null,
     ),
   );
@@ -213,7 +221,8 @@ class _LabState extends State<LabScreen> {
       setState(() => error = 'Ingresa los seis dígitos.');
       return;
     }
-    if (widget.push.status == 'pending' && widget.code == null) {
+    if (['pending', 'ios-pending'].contains(widget.push.status) &&
+        widget.code == null) {
       await activateAlerts();
     }
     if (!mounted) return;
@@ -294,12 +303,26 @@ class _LabState extends State<LabScreen> {
       }
       final jobs = result['jobs'] as List;
       for (final j in jobs) {
-        if (j['stage'] == 'Asignado' && j['received'] != true) {
+        if (j['stage'] == 'Asignado' &&
+            j['driver'] == result['me'] &&
+            j['received'] != true) {
           if (seen.add(j['id'].toString() + j['rev'].toString()) &&
-              WidgetsBinding.instance.lifecycleState ==
-                  AppLifecycleState.resumed &&
+              (WidgetsBinding.instance.lifecycleState ==
+                      AppLifecycleState.resumed ||
+                  (widget.push.isIOS && widget.push.deviceId == null)) &&
               (!firstSnapshot || widget.code == null)) {
-            unawaited(widget.ring());
+            unawaited(
+              widget.push.alert(
+                'lab:${result["id"]}:${j["id"]}:${j["rev"]}',
+                lab: true,
+                remote:
+                    result['drivers']?[result['me']]?['pushStatus'] ==
+                        'ios-pwa' ||
+                    (widget.push.isIOS &&
+                        result['drivers']?[result['me']]?['alerts'] == true &&
+                        widget.push.deviceId == null),
+              ),
+            );
           }
           unawaited(
             widget.api

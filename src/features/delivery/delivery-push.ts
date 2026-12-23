@@ -5,6 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import * as webpush from "web-push";
 import { subscription } from "./web-subscription";
+import { appleWebPattern } from "./ios-alerts";
+import { pushConfig } from "./push-config";
 function vapid() {
   const publicKey = process.env.NEXT_PUBLIC_DELIVERY_VAPID_KEY;
   const privateKey = process.env.DELIVERY_VAPID_PRIVATE_KEY;
@@ -103,7 +105,12 @@ async function sendPush(sender: Sender, token: string, event: BatchEntry) {
       },
       body: JSON.stringify({
         message: {
-          token,
+          token: token.startsWith("ios:") ? token.slice(4) : token,
+          ...(token.startsWith("ios:") ? {apns:{
+            headers:{"apns-push-type":"alert","apns-priority":"10","apns-collapse-id":event.id,
+              "apns-expiration":String(Math.floor(Date.parse(event.created_at)/1000)+(event.lab?45:300))},
+            payload:{aps:{sound:"default"}}
+          }} : {}),
           notification: {
             title: event.lab ? "PRUEBA · Tetsu Delivery" : "Tetsu Delivery",
             body: event.lab
@@ -249,6 +256,12 @@ async function processEntry(
       return "expired";
   }
 
+  if (!event.lab_id && device.data.token.startsWith("ios:") && pushConfig().web) {
+    const web=await db.from("delivery_devices").select("id").eq("courier_id",event.courier_id)
+      .like("token",appleWebPattern).limit(1);
+    if(web.error)return "retry";
+    if(web.data.length){event.detail="Se priorizó la PWA de Apple";return "expired";}
+  }
   if(!device.data.token.startsWith("web:")&&!sender)event.detail="Firebase sin credenciales válidas";
   const result = device.data.token.startsWith("web:")
     ? await sendWeb(device.data.token, event)

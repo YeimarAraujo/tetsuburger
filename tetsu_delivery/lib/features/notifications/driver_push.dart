@@ -12,11 +12,84 @@ class DriverPush {
   DriverPush(this.api, this.onUpdate);
   String? get deviceId => status == 'registered' ? _deviceId : null;
   String status = 'pending';
+  static const channel = MethodChannel('tetsu/alert');
+  String local = 'pending';
+  bool web = false;
+  bool realtime = false;
+  bool verified = false;
+  Future<bool>? _starting;
+  String get mode => deviceId != null
+      ? 'ios-native'
+      : status == 'registration-error'
+      ? 'ios-push-error'
+      : local == 'granted'
+      ? 'ios-local'
+      : 'ios-$local';
+  String get labStatus => isIOS ? mode : status;
+  bool get isIOS => AppConfig.ios;
+  String get hint => web
+      ? 'PWA de Apple registrada para tu cuenta. Comprueba la recepción con un ensayo.'
+      : !verified
+      ? 'No se pudo comprobar la PWA. Revisa tu conexión.'
+      : 'Para avisos con la app cerrada, abre la PWA de Reparto y activa los avisos.';
+  Future<void> report() async {
+    if (!isIOS || _disposed) return;
+    try {
+      final data = await api.call(
+        'POST',
+        'devices/ios-status',
+        body: {'mode': mode, 'realtime': realtime},
+      );
+      if (_disposed) return;
+      web = data['pwa'] == true;
+      verified = true;
+    } catch (_) {
+      verified = false;
+      web = false;
+    }
+  }
+
+  Future<void> alert(
+    String id, {
+    bool lab = false,
+    bool offer = false,
+    bool remote = false,
+  }) async {
+    if (isIOS && !lab && !verified) {
+      try {
+        await _starting;
+      } catch (_) {
+        // A failed remote check must not disable permitted local alerts.
+      }
+    }
+    if (_disposed ||
+        (isIOS && (remote || (!lab && web) || local != 'granted'))) {
+      return;
+    }
+    try {
+      if (isIOS && local == 'granted' && deviceId == null) {
+        if (await channel.invokeMethod<bool>('local', {
+              'id': id,
+              'lab': lab,
+              'offer': offer,
+            }) ==
+            true) {
+          return;
+        }
+      }
+      await channel.invokeMethod<void>('ring');
+    } catch (_) {
+      await SystemSound.play(SystemSoundType.alert);
+    }
+  }
+
   String get description => switch (status) {
     'registered' => 'Dispositivo registrado',
     'missing-config' =>
       'Permiso concedido · Falta configurar Firebase en la APK',
-    'denied' => 'Avisos desactivados en Android',
+    'denied' => 'Avisos desactivados en Ajustes',
+    'local' => 'Avisos locales permitidos · Sin push nativo',
+    'ios-pending' => 'Permite avisos locales en el iPhone',
     'registration-error' => 'No se pudo registrar el teléfono',
     _ => 'Permite avisos de nuevos pedidos',
   };
@@ -42,7 +115,7 @@ class DriverPush {
   static Future<void> _initialize() async {
     if (!AppConfig.pushConfigured) return;
     await Firebase.initializeApp(
-      options: const FirebaseOptions(
+      options: FirebaseOptions(
         apiKey: AppConfig.firebaseApiKey,
         appId: AppConfig.firebaseAppId,
         messagingSenderId: AppConfig.firebaseSenderId,
@@ -53,7 +126,51 @@ class DriverPush {
 
   Future<bool> start({bool requestPermission = false}) async {
     if (_disposed) return false;
+    final active = _starting;
+    if (active != null) {
+      if (!requestPermission) return active;
+      await active;
+      if (_disposed) return false;
+    }
+    final task = _start(requestPermission);
+    _starting = task;
+    try {
+      return await task;
+    } finally {
+      if (_starting == task) _starting = null;
+    }
+  }
+
+  Future<bool> _start(bool requestPermission) async {
+    try {
+      return await _registerChannels(requestPermission);
+    } finally {
+      await report();
+    }
+  }
+
+  Future<bool> _registerChannels(bool requestPermission) async {
     status = 'registration-error';
+    if (isIOS) {
+      local =
+          await channel.invokeMethod<String>(
+            'notifications',
+            requestPermission,
+          ) ??
+          'pending';
+      if (local != 'granted' || !AppConfig.pushConfigured) {
+        status = local == 'granted'
+            ? 'local'
+            : local == 'denied'
+            ? 'denied'
+            : 'ios-pending';
+        return false;
+      }
+      if (_deviceId != null && !requestPermission) {
+        status = 'registered';
+        return true;
+      }
+    }
     if (Platform.isAndroid) {
       final permission = await const MethodChannel(
         'tetsu/alert',
@@ -72,6 +189,7 @@ class DriverPush {
     await initialize();
     if (_disposed || Firebase.apps.isEmpty) return false;
     final messaging = FirebaseMessaging.instance;
+    if (isIOS && await messaging.getAPNSToken() == null) return false;
     final settings = requestPermission && !Platform.isAndroid
         ? await messaging.requestPermission()
         : await messaging.getNotificationSettings();
@@ -127,7 +245,7 @@ class DriverPush {
     final value = await api.call(
       'POST',
       'devices',
-      body: {'token': token, 'platform': 'android'},
+      body: {'token': token, 'platform': isIOS ? 'ios' : 'android'},
     );
     final previousId = _deviceId;
     _deviceId = (value as Map)['id'] as String;

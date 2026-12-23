@@ -154,20 +154,26 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             }
           });
     }
-    poll = Timer.periodic(const Duration(seconds: 20), (_) {
+    poll = Timer.periodic(const Duration(seconds: 20), (timer) {
       if (foreground) unawaited(refresh());
+      if (foreground && push.isIOS && timer.tick % 3 == 0) {
+        unawaited(enablePush(ask: false));
+      }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(refresh(initial: true));
       unawaited(enablePush(ask: false));
+      unawaited(refresh(initial: true));
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (foreground) unawaited(refresh());
+    if (foreground) {
+      unawaited(refresh());
+      if (push.isIOS) unawaited(enablePush(ask: false));
+    }
   }
 
   Future<void> refresh({bool initial = false}) async {
@@ -266,6 +272,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
 
   Future<void> enablePush({required bool ask}) async {
     try {
+      push.realtime = connected;
       final value = await push.start(requestPermission: ask);
       if (mounted) setState(() => pushReady = value);
       if (ask && !value) {
@@ -316,12 +323,25 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
       }
       if (next is AsyncData<DashboardData>) {
         final data = next.value;
-        final incoming = [
-          ...data.assigned.where((j) => !j.received && !j.accepted),
-          ...data.offers,
-        ].where((j) => seen.add(j.id)).toList();
-        if (incoming.isNotEmpty && foreground) {
-          unawaited(ring());
+        final incoming =
+            [
+              ...data.assigned.where((j) => !j.received && !j.accepted),
+              ...data.offers,
+            ].where((j) {
+              final opened = seen.remove(j.id);
+              return seen.add(
+                    '${j.id}:${data.offers.contains(j) ? "offer" : "assigned"}:${j.version}',
+                  ) &&
+                  !opened;
+            }).toList();
+        if (incoming.isNotEmpty && (foreground || push.isIOS)) {
+          final first = incoming.first;
+          final offer = data.offers.contains(first);
+          if (foreground || push.deviceId == null) {
+            unawaited(
+              push.alert('${first.id}:${first.version}:$offer', offer: offer),
+            );
+          }
           if (!data.offers.contains(incoming.first)) {
             selected = incoming.first.id;
             page = 0;
@@ -697,13 +717,27 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
       if (driver != null)
         Text(driver.available ? 'Disponible' : 'Fuera de turno'),
       const SizedBox(height: 20),
+      if (push.isIOS) ...[
+        Text(push.description),
+        if (!pushReady)
+          Text(push.hint, style: Theme.of(context).textTheme.bodySmall),
+      ],
       OutlinedButton.icon(
         onPressed: pushReady ? null : () => enablePush(ask: true),
         icon: const Icon(Icons.notifications_outlined),
         label: Text(
-          pushReady ? 'Notificaciones activadas' : 'Activar notificaciones',
+          pushReady
+              ? 'Notificaciones activadas'
+              : push.isIOS && push.local == 'granted'
+              ? 'Comprobar avisos'
+              : 'Activar notificaciones',
         ),
       ),
+      if (push.isIOS && push.local == 'denied')
+        TextButton(
+          onPressed: Geolocator.openAppSettings,
+          child: const Text('Abrir ajustes'),
+        ),
       if (AppConfig.gpsEnabled)
         const Text(
           'El GPS se activa durante el turno y se detiene al salir de servicio.',

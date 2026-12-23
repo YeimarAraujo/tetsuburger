@@ -12,6 +12,7 @@ import { KitchenTicket } from "./kitchen-ticket";
 import { practiceOrder } from "@/features/orders/training";
 import { formatCOP } from "@/lib/format";
 import { toast } from "sonner";
+import { iosLabel } from "@/features/delivery/ios-alerts";
 
 function labTicket(j: LabJob) {
   return {
@@ -183,9 +184,10 @@ export function LabPanel({
                   return (
                     <div key={id} className="space-y-2 border-t pt-3 text-sm">
                       <strong>{d.name}</strong>
+                      {iosLabel(d.pushStatus) && <p className="text-xs font-medium text-orange-700">{iosLabel(d.pushStatus)}</p>}
                       <p>
                         {!d.alerts
-                          ? "Sin registro push"
+                          ? "Sin push remoto"
                           : d.notice && d.ack === d.notice
                             ? "Push confirmado por dispositivo"
                             : d.notice

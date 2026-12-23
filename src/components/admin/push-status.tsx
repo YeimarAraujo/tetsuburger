@@ -44,7 +44,8 @@ export function PushOverview(){
       {!data.drivers.length&&<p>Sin domiciliarios activos con cuenta.</p>}
       {data.drivers.map(d=><div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-muted/60 p-3 text-xs" key={d.id}>
         <strong className="mr-auto text-sm">{d.name}</strong><span>{d.gps}</span>
-        <span className={d.platforms.length?"font-semibold":"text-destructive"}>{d.platforms.length?d.platforms.join(" · "):"Sin dispositivo registrado"}</span>
+        {d.ios && <span className="rounded-lg bg-background px-2 py-1">{d.ios.label}{d.ios.connection && " · "+d.ios.connection}</span>}
+        <span className={d.platforms.length?"font-semibold":"text-muted-foreground"}>{d.platforms.length?d.platforms.join(" · "):"Sin registro de avisos remotos"}</span>
       </div>)}
     </>}
   </div>;
@@ -66,7 +67,7 @@ export function AssignmentPush({order,driver,preview=false}:{order:string;driver
   const data=state.data;
   if(!data)return null;
   const d=data.drivers.find(x=>x.id===driver);
-  const warning=!data.enabled?"Avisos pausados":!d?.platforms.length?"Sin dispositivo registrado":!d.platforms.some(p=>p==="PWA"?data.config.web:data.config.android)?"Proveedor sin configurar":null;
+  const warning=!data.enabled?"Avisos pausados":!d?.platforms.length?(d?.ios?.label ?? "Sin dispositivo registrado"):!d.platforms.some(p=>p==="PWA"?data.config.web:data.config.android)?"Proveedor sin configurar":null;
   if(preview)return warning?<small className="text-amber-700">⚠ {warning} · Avisa al domi directamente.</small>:null;
   return <div className="space-y-1 text-xs">
     {warning&&<p className="font-medium text-amber-700">{warning}</p>}

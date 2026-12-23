@@ -29,6 +29,11 @@ workflows:
           flutter build ios --release --no-codesign --no-pub \
             --dart-define=APP_ENV=production \
             --dart-define=DELIVERY_GPS_ENABLED=true \
+            --dart-define=IOS_APNS_ENABLED="${IOS_APNS_ENABLED:-false}" \
+            --dart-define=FIREBASE_IOS_APP_ID="${FIREBASE_IOS_APP_ID:-}" \
+            --dart-define=FIREBASE_IOS_API_KEY="${FIREBASE_IOS_API_KEY:-}" \
+            --dart-define=FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID:-}" \
+            --dart-define=FIREBASE_SENDER_ID="${FIREBASE_SENDER_ID:-}" \
             --dart-define=TETSU_API_BASE_URL=https://tetsuburger.vercel.app \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
