@@ -569,6 +569,47 @@ class _LabState extends State<LabScreen> {
     );
   }
 
+  final offsets = <String, int>{};
+  List<Widget> dayGroups() {
+    final groups = <String, List<dynamic>>{};
+    for (final j in data!['jobs']) {
+      if (!finished(j)) continue;
+      final key =
+          DateTime.tryParse(j['finishedAt'] ?? j['created'] ?? '')
+              ?.toUtc()
+              .subtract(const Duration(hours: 5))
+              .toIso8601String()
+              .substring(0, 10) ??
+          'Sin fecha';
+      (groups[key] ??= []).add(j);
+    }
+    return (groups.keys.toList()..sort((a, b) => b.compareTo(a))).map((day) {
+      final items = groups[day]!;
+      final start = (offsets[day] ?? 0) >= items.length ? 0 : offsets[day] ?? 0;
+      return ExpansionTile(
+        key: ValueKey(day),
+        initiallyExpanded: day == groups.keys.first,
+        title: Text(day),
+        subtitle: Text(
+          '${items.length} finalizados · ${items.where((j) => j["stage"] == "Entregado").length} entregados',
+        ),
+        children: [
+          for (final j in items.skip(start).take(10)) card(j),
+          if (start > 0)
+            TextButton(
+              onPressed: () => setState(() => offsets[day] = start - 10),
+              child: const Text('Anterior'),
+            ),
+          if (start + 10 < items.length)
+            TextButton(
+              onPressed: () => setState(() => offsets[day] = start + 10),
+              child: const Text('Siguientes 10'),
+            ),
+        ],
+      );
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -616,34 +657,59 @@ class _LabState extends State<LabScreen> {
                   ),
                 ),
               if (data == null) ...[
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'Al entrar compartes GPS durante el ensayo, incluso en segundo plano. Sal para detenerlo.',
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Código de seis dígitos',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 20,
+                          ),
+                        ),
+                        const Text(
+                          'Prueba aislada · Sin cambios en caja ni inventario',
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            'Al entrar compartes GPS durante el ensayo, incluso en segundo plano. Sal para detenerlo.',
+                          ),
+                        ),
+                        TextField(
+                          controller: field,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            letterSpacing: 6,
+                            fontSize: 20,
+                          ),
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.pin_outlined),
+                            labelText: 'Código de la sesión',
+                          ),
+                        ),
+                        FilledButton(
+                          onPressed: busy || activating ? null : join,
+                          child: const Text('Entrar a la prueba'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: busy ? null : scan,
+                          icon: const Icon(Icons.qr_code),
+                          label: const Text('Leer QR'),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                TextField(
-                  controller: field,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  decoration: const InputDecoration(
-                    labelText: 'Código de la sesión',
-                  ),
-                ),
-                FilledButton(
-                  onPressed: busy || activating ? null : join,
-                  child: const Text('Entrar a la prueba'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: busy ? null : scan,
-                  icon: const Icon(Icons.qr_code),
-                  label: const Text('Leer QR'),
                 ),
               ] else if (page == 1) ...[
                 if (!(data!['jobs'] as List).any(finished))
                   const Text('Aún no hay entregas finalizadas.'),
-                for (final j in data!['jobs'])
-                  if (finished(j)) card(j),
+                ...dayGroups(),
               ] else if (page == 0) ...[
                 if ((data!['jobs'] as List).every(finished))
                   const Text('Esperando pedidos…'),
@@ -666,8 +732,8 @@ class _LabState extends State<LabScreen> {
                     style: TextStyle(fontSize: 13),
                   ),
                 ),
-                Wrap(
-                  spacing: 8,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     OutlinedButton(
                       onPressed: () async {

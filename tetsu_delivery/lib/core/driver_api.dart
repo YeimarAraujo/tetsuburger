@@ -28,10 +28,19 @@ final dashboardProvider = FutureProvider.autoDispose<DashboardData>(
   retry: (_, _) => null,
 );
 
-final historyProvider = FutureProvider.autoDispose<List<Delivery>>(
-  (ref) => ref.watch(driverApiProvider).history(),
-  retry: (_, _) => null,
-);
+typedef HistoryQuery = ({String q, String day, String state, int page});
+typedef HistoryPage = ({
+  List<Delivery> rows,
+  int count,
+  num total,
+  Map<String, num> daily,
+  bool limited,
+});
+final historyProvider = FutureProvider.autoDispose
+    .family<HistoryPage, HistoryQuery>(
+      (ref, query) => ref.watch(driverApiProvider).history(query),
+      retry: (_, _) => null,
+    );
 
 class DriverFailure implements Exception {
   const DriverFailure(
@@ -81,8 +90,53 @@ class DriverApi {
     );
   }
 
-  Future<List<Delivery>> history() async =>
-      _deliveries(await call('GET', 'deliveries/history'));
+  Future<HistoryPage> history(HistoryQuery query) async {
+    final params = Uri(
+      queryParameters: {
+        'page': query.page.toString(),
+        'day': query.day,
+        'q': query.q,
+        'state': query.state,
+      },
+    );
+    final data = await call('GET', 'deliveries/history$params');
+    if (data is List) {
+      final daily = <String, num>{};
+      final rows = _deliveries(data).where((o) {
+        final key =
+            o.deliveredAt
+                ?.toUtc()
+                .subtract(const Duration(hours: 5))
+                .toIso8601String()
+                .substring(0, 10) ??
+            '';
+        if (query.day.isNotEmpty && key != query.day ||
+            query.state != 'all' &&
+                o.pendingCash != (query.state == 'pending') ||
+            !'#${o.number} ${o.neighborhood}'.toLowerCase().contains(
+              query.q.toLowerCase(),
+            )) {
+          return false;
+        }
+        if (key.isNotEmpty) daily[key] = (daily[key] ?? 0) + (o.rate ?? 0);
+        return true;
+      }).toList();
+      return (
+        rows: rows.skip(query.page * 10).take(10).toList(),
+        count: rows.length,
+        total: rows.fold<num>(0, (s, o) => s + (o.rate ?? 0)),
+        daily: daily,
+        limited: data.length >= 50,
+      );
+    }
+    return (
+      rows: _deliveries(data['rows']),
+      count: data['count'] as int,
+      total: data['total'] as num,
+      daily: Map<String, num>.from(data['daily']),
+      limited: data['limited'] == true,
+    );
+  }
 
   List<Delivery> _deliveries(dynamic items) => (items as List)
       .map((value) => Delivery.fromJson(value as Map<String, dynamic>))
@@ -106,8 +160,9 @@ class DriverApi {
           'api',
           'v1',
           'driver',
-          ...path.split('/'),
+          ...Uri.parse(path).pathSegments,
         ],
+        query: Uri.parse(path).query,
       ),
     );
     request.followRedirects = false;

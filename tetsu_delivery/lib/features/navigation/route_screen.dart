@@ -233,8 +233,8 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
                           Text('Recogida · $pickup'),
                         const SizedBox(height: 12),
                         SizedBox(
-                          height: (MediaQuery.sizeOf(context).height * .47)
-                              .clamp(230.0, 530.0)
+                          height: (MediaQuery.sizeOf(context).height * .57)
+                              .clamp(260.0, 620.0)
                               .toDouble(),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(22),

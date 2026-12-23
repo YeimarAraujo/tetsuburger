@@ -58,7 +58,7 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
   const { db, courier, dispatchEnabled } = context??await requireDriver(request);
   if (status === "OFFERED" && (!dispatchEnabled || !courier.available)) return [];
   const orderFields = status === "ASSIGNED"
-    ? "status,order_number,delivery_fee,delivery_subsidy,delivered_at,driver_handoff_at,customer_address,customer_name,customer_phone,payment_method,total,cash_amount"
+    ? "status,order_number,delivery_fee,delivery_subsidy,delivered_at,driver_handoff_at,customer_address,customer_name,customer_phone,payment_method,total,cash_amount,transfer_amount,items:order_items(quantity,product_name)"
     : "status,order_number,delivery_fee,delivery_subsidy,delivered_at,driver_handoff_at,customer_address,payment_method";
   const query = db.from("delivery_assignments")
     .select(`id,order_id,version,status,mode,received_at,accepted_at,departed_at,handed_at,orders!inner(${orderFields})`)
@@ -76,7 +76,7 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
       status: string; order_number: number; delivery_fee: number; delivery_subsidy: number | null;
       driver_handoff_at:string|null; delivered_at: string | null; customer_address?: string; customer_name?: string; customer_phone?: string;
       payment_method?: string;
-      total?: number;
+      items?:{quantity:number;product_name:string}[]; transfer_amount?:number|null;total?: number;
       cash_amount?: number | null;
     };
   };
@@ -85,9 +85,10 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
     jobs.sort((left, right) => Number(right.orders.status === "EN_CAMINO") - Number(left.orders.status === "EN_CAMINO"));
   }
   if (jobs.length === 0) return [];
-  const zones = await db.from("delivery_quotes").select("order_id, delivery_zones(name)")
+  const zones = await db.from("delivery_quotes").select("order_id,latitude,longitude, delivery_zones(name)")
     .in("order_id", jobs.map((job) => job.order_id));
   if (zones.error) throw zones.error;
+  const points=new Map((zones.data??[]).map(({order_id,latitude,longitude})=>[order_id,latitude!=null&&longitude!=null?{latitude,longitude}:undefined] as const));
   const neighborhood = new Map((zones.data as unknown as { order_id: string; delivery_zones: { name: string } | null }[])
     .map((quote) => [quote.order_id, quote.delivery_zones?.name ?? null]));
   return jobs.map(({ orders: order, order_id, ...job }) => ({
@@ -100,7 +101,8 @@ export async function listDriverDeliveries(request: Request, status: "OFFERED" |
     delivered_at: order.driver_handoff_at??order.delivered_at,
     ...(status==="COMPLETED"?{pending_cash:order.status!=="ENTREGADO",payment_method:order.payment_method}:{}),
     ...(status === "ASSIGNED" ? {
-      contact:contact(order.customer_phone,order.customer_name??"",courier.name),
+      items:order.items??[],total:order.total,transfer_amount:order.transfer_amount,
+      destination:points.get(order_id),contact:contact(order.customer_phone,order.customer_name??"",courier.name),
       address: order.customer_address, customer_name: order.customer_name, customer_phone: order.customer_phone,
       payment_method: order.payment_method,
       cash_to_collect: order.payment_method === "TRANSFERENCIA" ? 0

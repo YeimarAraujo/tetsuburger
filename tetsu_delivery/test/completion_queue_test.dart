@@ -26,7 +26,7 @@ class _TestApi implements DriverApi {
   Future<DashboardData> dashboard() => throw UnimplementedError();
 
   @override
-  Future<List<Delivery>> history() => throw UnimplementedError();
+  Future<HistoryPage> history(HistoryQuery query) => throw UnimplementedError();
 }
 
 void main() {

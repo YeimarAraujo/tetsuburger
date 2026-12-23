@@ -31,10 +31,7 @@ class _Metrics extends StatelessWidget {
             for (final e in counts.entries)
               Container(
                 width: (constraints.maxWidth - 6 * (columns - 1)) / columns,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 decoration: BoxDecoration(
                   color: _warmSurface,
                   borderRadius: BorderRadius.circular(13),
@@ -47,7 +44,7 @@ class _Metrics extends StatelessWidget {
                       style: const TextStyle(
                         fontWeight: FontWeight.w900,
                         color: _tangerine,
-                        fontSize: 21,
+                        fontSize: 16,
                       ),
                     ),
                     Text(
@@ -114,6 +111,7 @@ class _ChangeCardState extends State<ChangeCard> {
             decoration: const InputDecoration(
               filled: true,
               fillColor: Colors.white,
+              labelText: '¿Con cuánto paga?',
               hintText: 'Efectivo recibido',
             ),
           ),
@@ -134,6 +132,8 @@ class _ChangeCardState extends State<ChangeCard> {
             ],
           ),
           if (paid.text.isNotEmpty)
+            Text('Recibido · ${money(int.tryParse(paid.text) ?? 0)}'),
+          if (paid.text.isNotEmpty)
             Text(
               (diff < 0 ? 'Faltan ' : 'Devolver ') + money(diff.abs()),
               style: const TextStyle(
@@ -149,8 +149,8 @@ class _ChangeCardState extends State<ChangeCard> {
 }
 
 class _Earnings extends StatefulWidget {
-  const _Earnings(this.orders);
-  final List<Delivery> orders;
+  const _Earnings(this.daily);
+  final Map<String, num> daily;
   @override
   State<_Earnings> createState() => _EarningsState();
 }
@@ -166,11 +166,10 @@ class _EarningsState extends State<_Earnings> {
   Widget build(BuildContext context) {
     final start = day(DateTime.now()).subtract(const Duration(days: 6));
     final totals = List<num>.filled(7, 0);
-    for (final o in widget.orders) {
-      if (o.deliveredAt == null) continue;
-      final i = day(o.deliveredAt!).difference(start).inDays;
-      if (i >= 0 && i < 7) totals[i] += o.rate ?? 0;
-    }
+    widget.daily.forEach((key, value) {
+      final i = DateTime.parse('${key}T00:00:00Z').difference(start).inDays;
+      if (i >= 0 && i < 7) totals[i] = value;
+    });
     final peak = totals.fold<num>(1, (p, v) => v > p ? v : p);
     final date = start.add(Duration(days: selected ?? 0));
     return Container(
@@ -244,11 +243,6 @@ class _EarningsState extends State<_Earnings> {
                 ),
             ],
           ),
-          if (widget.orders.length >= 50)
-            const Text(
-              'Solo las últimas 50 entregas. El total puede ser parcial.',
-              style: TextStyle(color: _secondaryInk),
-            ),
         ],
       ),
     );

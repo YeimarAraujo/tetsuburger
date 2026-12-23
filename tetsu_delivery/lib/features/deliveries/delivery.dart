@@ -6,6 +6,8 @@ class Delivery {
     required this.neighborhood,
     required this.rate,
     required this.status,
+    this.latitude,
+    this.longitude,
     this.distanceMeters,
     this.orderStatus,
     this.address,
@@ -13,6 +15,9 @@ class Delivery {
     this.customerPhone,
     this.reference,
     this.paymentMethod,
+    this.items = const [],
+    this.total,
+    this.transfer,
     this.cash,
     this.deliveredAt,
     this.pendingCash = false,
@@ -32,6 +37,12 @@ class Delivery {
     neighborhood: (json['neighborhood'] as String?) ?? 'Barrio por confirmar',
     rate: _number(json['rate']),
     status: json['status'] as String,
+    latitude: active
+        ? _number(json['destination']?['latitude'])?.toDouble()
+        : null,
+    longitude: active
+        ? _number(json['destination']?['longitude'])?.toDouble()
+        : null,
     distanceMeters: _number(json['distance_meters']),
     orderStatus: json['order_status'] as String?,
     address: active ? json['address'] as String? : null,
@@ -39,6 +50,14 @@ class Delivery {
     customerPhone: active ? json['customer_phone'] as String? : null,
     reference: active ? json['reference'] as String? : null,
     paymentMethod: active ? json['payment_method'] as String? : null,
+    items: active
+        ? [
+            for (final item in json['items'] ?? [])
+              '${item["quantity"]} × ${item["product_name"]}',
+          ]
+        : const [],
+    total: active ? _number(json['total']) : null,
+    transfer: active ? _number(json['transfer_amount']) : null,
     cash: active ? _number(json['cash_to_collect']) : null,
     contact: active ? (json['contact'] as Map?)?.cast<String, String>() : null,
     received: json['received_at'] != null,
@@ -50,10 +69,13 @@ class Delivery {
 
   static num? _number(dynamic value) => num.tryParse(value?.toString() ?? '');
 
+  final double? latitude, longitude;
   final String id;
   final int version;
   final String number;
   final String neighborhood;
+  final num? total, transfer;
+  final List<String> items;
   final num? rate;
   final String status;
   final num? distanceMeters;

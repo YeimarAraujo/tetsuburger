@@ -1,3 +1,4 @@
+import {legacyPage,bogotaDate} from "@/features/delivery/history-page";
 import { DriverLab } from "@/components/driver-lab";
 import { LocationPermission } from "@/components/location-permission";
 import { requestLab } from "@/features/delivery/use-lab";
@@ -50,7 +51,8 @@ type Driver = {
   available: boolean;
   dispatch_enabled: boolean;
 };
-type Job = {
+type Job = { destination?:DeliveryPoint;
+ items?:{quantity:number;product_name:string}[];total?:number;transfer_amount?:number;
   contact?: { tel: string; message: string; location: string };
   received_at?: string;
   accepted_at?: string;
@@ -119,7 +121,7 @@ async function api<T>(token: string, path: string, body?: object): Promise<T> {
   }
 }
 
-function Tracking({ job, token }: { job: Job; token: string }) {
+function Tracking({job,token,preview}:{job:Job;token:string;preview:(p:DeliveryPoint)=>void}) {
   const [enabled, setEnabled] = useState(true);
   const [retry, restart] = useState(0);
   const [note, setNote] = useState("");
@@ -175,7 +177,7 @@ function Tracking({ job, token }: { job: Job; token: string }) {
                 version: job.version,
               },
             );
-            if (result.recorded) last = timestamp;
+            if (live&&result.recorded){last=timestamp;if(job.id==="shift")preview({latitude:coords.latitude,longitude:coords.longitude});}
             if (live)
               setNote(
                 result.recorded
@@ -210,7 +212,7 @@ function Tracking({ job, token }: { job: Job; token: string }) {
       window.removeEventListener("online", locate);
       clearInterval(timer);
     };
-  }, [enabled, job.id, job.version, token, retry]);
+  }, [enabled, job.id, job.version, token, retry,preview]);
   return (
     <>
       <LocationPermission hint="GPS de turno · Mantén la app visible" onGranted={() => {
@@ -361,28 +363,24 @@ function Change({due}:{due:number}) {
   const [paid,setPaid]=useState("");
   const diff=Number(paid)-due;
   return <details className={styles.change}>
-    <summary>Calcular vueltas</summary>
-    <label>Recibido en efectivo
+    <summary>Cobrar en efectivo · {money(due)}</summary>
+    <label>¿Con cuánto paga?
       <input inputMode="numeric" value={paid} placeholder="Pesos sin puntos" onChange={e=>setPaid(e.target.value.replace(/\D/g,"").slice(0,9))}/>
     </label>
     <div className={styles.actions}>
       {[due,...[20000,50000,100000].filter(v=>v>due)].map(v=><button key={v} className={styles.btnSoft} onClick={()=>setPaid(String(v))}>{v===due?"Exacto":money(v)}</button>)}
     </div>
-    <output>{paid && (diff<0?"Faltan ":"Devolver ")+money(Math.abs(diff))}</output>
+    {paid&&<small>Recibido · {money(Number(paid))}</small>}<output>{paid && (diff<0?"Faltan ":"Devolver ")+money(Math.abs(diff))}</output>
   </details>
 }
 
-function Earnings({jobs}:{jobs:Job[]}) {
+function Earnings({daily}:{daily:Record<string,number>}) {
   const [selected,choose]=useState<number|null>(null);
   const fmt=new Intl.DateTimeFormat("es-CO",{timeZone:"America/Bogota",day:"numeric",month:"short",year:"numeric"});
   const days=Array.from({length:7},(_,i)=>{
     const date=new Date(Date.now()-(6-i)*86400000);
-    return {date,label:fmt.format(date),value:0};
+    return {date,label:fmt.format(date),value:daily[bogotaDate(date)]??0};
   });
-  for(const j of jobs){
-    const d=j.delivered_at && days.find(x=>x.label===fmt.format(new Date(j.delivered_at!)));
-    if(d) d.value+=j.rate;
-  }
   const peak=Math.max(1,...days.map(d=>d.value));
   return <div className={styles.earnings}>
     <span>{selected===null?"Tarifas · últimos 7 días":days[selected].label}</span>
@@ -390,87 +388,36 @@ function Earnings({jobs}:{jobs:Job[]}) {
     <div>{days.map((d,i)=><button key={d.label} aria-label={d.label+" · "+money(d.value)} aria-pressed={selected===i} onClick={()=>choose(i===selected?null:i)}>
       <i style={{height:3+d.value/peak*45}}/>{d.date.toLocaleDateString("es-CO",{weekday:"short",timeZone:"America/Bogota"})}
     </button>)}</div>
-    {jobs.length>=50 && <small>Solo las últimas 50 entregas. El total puede ser parcial.</small>}
+
   </div>
 }
 
 function History({ token }: { token: string }) {
-  const [jobs, setJobs] = useState<Job[]>();
-  const [query, setQuery] = useState("");
-  const [day, setDay] = useState("");
-  const [error, setError] = useState(false);
-  const [tick, reload] = useState(0);
-  useEffect(() => {
-    let live = true;
-    api<Job[]>(token, "deliveries/history")
-      .then((rows) => {
-        if (live) {
-          setJobs(rows);
-          setError(false);
-        }
-      })
-      .catch(() => {
-        if (live) setError(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [token, tick]);
-  const filtered = jobs?.filter(
-    (j) =>
-      (!day ||
-        (j.delivered_at &&
-          new Date(j.delivered_at).toLocaleDateString("sv-SE", {
-            timeZone: "America/Bogota",
-          }) === day)) &&
-      ("#" + j.order_number + " " + (j.neighborhood || ""))
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-  );
-  return (
-    <section>
-      <div style={{ paddingTop: 12 }}>
-        <span className={styles.eyebrow}>Últimas 50 entregas</span>
-        <h1>Historial</h1>
-        {jobs && <Earnings jobs={jobs}/>}
-      </div>
-      <div className={styles.filters} style={{ marginTop: 12 }}>
-        <input
-          type="search"
-          placeholder="Número o barrio"
-          aria-label="Buscar pedido"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <input
-          type="date"
-          aria-label="Día de entrega"
-          value={day}
-          onChange={(e) => setDay(e.target.value)}
-        />
-      </div>
-      {error ? (
-        <p role="alert" style={{ marginTop: 12 }}>
-          No pudimos actualizar el historial.
-        </p>
-      ) : !filtered ? (
-        <>
-          <div className={styles.skeleton} />
-          <div className={styles.skeleton} />
-        </>
-      ) : (
-        <>
-          <div className={styles.stats} style={{ marginTop: 12 }}>
-            <div className={styles.stat}>
-              <small>Entregas</small>
-              <b>{filtered.length}</b>
-            </div>
-            <div className={styles.stat}>
-              <small>En tarifas</small>
-              <b>{money(filtered.reduce((sum, j) => sum + j.rate, 0))}</b>
-            </div>
-          </div>
-          {filtered.map((j) => (
+  type Page={rows:Job[],count:number,total:number,daily:Record<string,number>,limited:boolean};
+ const [data,set]=useState<Page>(),[q,search]=useState(""),[day,date]=useState(""),[page,go]=useState(0),[state,filter]=useState("all"),[retry,reload]=useState(0),[error,fail]=useState(false);
+ useEffect(()=>{
+ let live=true;
+ set(undefined);fail(false);
+ const timer=setTimeout(async()=>{
+ try{
+ const result=await api<Page|Job[]>(token,"deliveries/history?"+new URLSearchParams({q,day,page:String(page),state}));
+ if(live)set(Array.isArray(result)?legacyPage(result,{page,day,search:q.trim().toLowerCase(),state}):result);
+ }catch{if(live)fail(true)}
+ },220);
+ return ()=>{live=false;clearTimeout(timer)}
+ },[token,q,day,page,state,retry]);
+ return <section className={styles.archive}>
+ <h2>Historial</h2>
+ <input type="search" aria-label="Número o barrio" placeholder="Número o barrio" maxLength={90} value={q} onChange={e=>{search(e.target.value);go(0)}}/>
+ <div className={styles.actions}>
+ <input aria-label="Día de entrega" type="date" value={day} onChange={e=>{date(e.target.value);go(0)}}/>
+ <select aria-label="Estado de caja" value={state} onChange={e=>{filter(e.target.value);go(0)}}><option value="all">Todas</option><option value="done">Entregadas sin pendiente</option><option value="pending">Pendientes de caja</option></select>
+ <button className={styles.btnSoft} onClick={()=>{date("");search("");filter("all");go(0);reload(retry+1)}}>Restablecer</button></div>
+ {error?<button className={styles.btnSoft} onClick={()=>reload(retry+1)}>Error al consultar · Reintentar</button>:!data?<p>Consultando entregas…</p>:<>
+ <details className={styles.change}><summary>{data.count} entregas · {money(data.total)} en tarifas</summary><Earnings daily={data.daily}/></details>
+ {data.limited&&<small>Consulta limitada a las últimas 50 entregas.</small>}
+ {!data.rows.length&&<p>Sin entregas para esta consulta.</p>}
+           {data.rows.map((j) => (
             <article className={styles.entry} key={j.id}>
               <div className={styles.entryHead}>
                 <b>
@@ -494,23 +441,18 @@ function History({ token }: { token: string }) {
                   " · " + Math.ceil(j.duration_seconds / 60) + " min en ruta"}
               </small>
               <strong>{money(j.rate)}</strong>
-            </article>
-          ))}
-        </>
-      )}
-      <button
-        className={styles.btnGhost}
-        style={{ width: "100%", marginTop: 12 }}
-        onClick={() => reload(tick + 1)}
-      >
-        <RefreshCw size={16} />
-        Actualizar historial
-      </button>
-    </section>
-  );
+            </article>))}
+ <div className={styles.actions}>
+ {page>0&&<button className={styles.btnSoft} onClick={()=>go(page-1)}>Anterior</button>}
+ {data.count>10&&<small>{page+1} de {Math.ceil(data.count/10)}</small>}
+ {(page+1)*10<data.count&&<button className={styles.btnSoft} onClick={()=>go(page+1)}>Siguientes 10</button>}
+ </div></>}
+ </section>
 }
 
 function Shift({ session }: { session: Session }) {
+ const [fix,preview]=useState<DeliveryPoint>();
+
   const token = session.access_token;
   const [lab, enterLab] = useState<string | null>(null);
   const [view, setView] = useState<{
@@ -628,8 +570,9 @@ function Shift({ session }: { session: Session }) {
   const running = useRef(false);
   const dirty = useRef(false);
 
+  const [receipt,confirmReceipt]=useState<Job>();
   const refresh = useCallback(
-    async (action?: string, body?: object) => {
+    async (action?: string, body?: object,completed?:Job) => {
       if (running.current) {
         dirty.current = true;
         return;
@@ -669,7 +612,7 @@ function Shift({ session }: { session: Session }) {
         if (action?.endsWith("/accept")) select(action.split("/")[1]);
         setMessage("");
         if (action?.endsWith("/accept")) setTab(1);
-        if (action?.endsWith("/complete")) setTab(2);
+        if (completed){confirmReceipt(completed); setTab(2);}
       } catch (e) {
         if (action || !(e instanceof TypeError)) setView(undefined);
 
@@ -822,7 +765,7 @@ function Shift({ session }: { session: Session }) {
       </nav>
 
       {view?.driver.available && view.driver.tracking ? (
-        <Tracking job={active ?? ({ id: "shift", version: 0 } as Job)} token={token} />
+        <Tracking preview={preview} job={active ?? ({ id: "shift", version: 0 } as Job)} token={token} />
       ) : (
         <LocationPermission hint={view?.driver.available ? "Seguimiento pausado por el negocio" : "Solo verifica el permiso. No comparte tu posición."} />
       )}
@@ -867,8 +810,15 @@ function Shift({ session }: { session: Session }) {
             )}
           </div>
 
-          {tab === 0 && (
-            <section className={styles.shiftCard}>
+{tab===0&&active&&<section className={styles.card}>
+ <div className={styles.entryHead}><h2>Pedido #{active.order_number}</h2><span className={styles.tag}>{active.order_status==="EN_CAMINO"?"En camino":active.accepted_at?"Aceptado":"Por aceptar"}</span></div>
+ {active.destination&&<div className={styles.preview}><StreetMap point={active.destination}/></div>}
+ <h3>{active.address}</h3><p>{active.neighborhood} · Tarifa <b>{money(active.rate)}</b></p>
+ <button className={styles.btnPrimary} onClick={()=>setTab(1)}><Route size={18}/>Ver ficha y ruta</button>
+ </section>}
+ {tab===0&& (<>
+ {!active&&<div className={styles.preview}><StreetMap center={view.driver.available&&view.driver.tracking?fix:undefined}/></div>}
+ <section className={styles.shiftCard}>
               <span
                 className={cx(
                   styles.shiftState,
@@ -916,7 +866,7 @@ function Shift({ session }: { session: Session }) {
                   Actualizar
                 </button>
               </div>
-            </section>
+            </section></>
           )}
 
           {tab === 0 && !pushOn && (
@@ -999,26 +949,7 @@ function Shift({ session }: { session: Session }) {
 
           {tab === 0 && (
             <>
-              {active ? (
-                <section className={styles.card}>
-                  <span className={styles.tag}>
-                    {active.accepted_at ? "ACEPTADO" : "NUEVA ASIGNACIÓN"}
-                  </span>
-                  <h2>Pedido #{active.order_number}</h2>
-                  <div className={styles.earnings}>
-                    <span>Tu tarifa · {active.neighborhood}</span>
-                    <strong>{money(active.rate)}</strong>
-                    {active.address}
-                  </div>
-                  <button
-                    className={styles.btnPrimary}
-                    onClick={() => setTab(1)}
-                  >
-                    <Route size={18} />
-                    Ver mi ruta
-                  </button>
-                </section>
-              ) : (
+{!active && (
                 <>
                   <div
                     className={cx(styles.row, styles.between)}
@@ -1044,8 +975,8 @@ function Shift({ session }: { session: Session }) {
                       </p>
                     </div>
                   )}
-                  {view.jobs.map((j) => (
-                    <section className={styles.offer} key={j.id}>
+                  {view.jobs.map((j,i) => (
+                    <section className={styles.offer} key={j.id}>{i===0&&<small className={styles.tag}>Primero en la lista</small>}
                       <div className={styles.offerTop}>
                         <div>
                           <span className={styles.tag}>
@@ -1114,7 +1045,8 @@ function Shift({ session }: { session: Session }) {
                     {money(active.rate)}
                   </strong>
                 </div>
-                <h2 className={styles.address}>{active.address}</h2>
+                {active.items?.map((item,i)=><p className={styles.labDetail} key={i}>{item.quantity} × {item.product_name}</p>)}
+ <h2 className={styles.address}>{active.address}</h2>
                 {(active.neighborhood || active.address_notes) && (
                   <p className={styles.muted}>
                     {active.neighborhood}
@@ -1132,7 +1064,9 @@ function Shift({ session }: { session: Session }) {
                     </div>
                   </div>
                 </div>
-                <div
+{active.total!=null&&<div className={styles.entryHead}><b>Total del pedido</b><strong>{money(active.total)}</strong></div>}
+ {!!active.transfer_amount&&<small>Transferencia · {money(active.transfer_amount)}</small>}
+ <div
                   className={cx(
                     styles.cash,
                     active.cash_to_collect === 0 && styles.cashPaid,
@@ -1145,7 +1079,7 @@ function Shift({ session }: { session: Session }) {
                       ? "Cobrar " + money(active.cash_to_collect)
                       : "Sin cobro en efectivo"}
                 </div>
-                {active.accepted_at && !!active.cash_to_collect && <Change due={active.cash_to_collect}/>}
+                {active.accepted_at && !!active.cash_to_collect && <Change key={active.id+":"+active.cash_to_collect} due={active.cash_to_collect}/>}
                 {!active.accepted_at && (
                   <button
                     className={styles.btnPrimary}
@@ -1203,7 +1137,7 @@ function Shift({ session }: { session: Session }) {
                       )
                         void refresh("deliveries/" + active.id + "/complete", {
                           version: active.version,
-                        });
+                        },active);
                     }}
                   >
                     <PackageCheck size={22} />
@@ -1218,7 +1152,7 @@ function Shift({ session }: { session: Session }) {
             </section>
           )}
 
-          {tab === 2 && <History token={token} />}
+          {tab===2 && (receipt?<article className={styles.receipt}><PackageCheck size={52}/><h2>Pedido #{receipt.order_number} entregado</h2><p>Tarifa · {money(receipt.rate)}</p>{receipt.cash_to_collect==null&&<p>Confirma el recaudo en caja.</p>}<button className={styles.btnPrimary} onClick={()=>confirmReceipt(undefined)}>Ver historial</button></article>:<History token={token}/>)}
         </>
       )}
     </>
@@ -1269,7 +1203,7 @@ export default function Reparto() {
           <>
             <section className={styles.login}>
               <div className={styles.loginHero}>
-                <div className={styles.emblem}><Bike size={58} strokeWidth={1.45}/></div>
+                <div className={styles.emblem}><Bike size={74} strokeWidth={1.45}/></div>
                 <span className={styles.eyebrow}>Valledupar · Reparto</span>
                 <h1>Inicia tu turno</h1>
                 <p className={styles.muted}>

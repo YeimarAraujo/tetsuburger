@@ -931,6 +931,24 @@
   color: white;
 }
 
+.shell :is(.labSignals span,.chip,.labCode,.badge,.tag,.labStage,.shiftState){font-size:11px;padding:4px 8px;line-height:1.25}
+.shell .metrics>div{padding:7px;font-size:11px}
+.shell .metrics b{font-size:16px}
+.shell .labTools{grid-template-columns:1fr;gap:4px}
+.shell .labTools button{justify-content:flex-start;background:white;border:0;border-bottom:1px solid #f3e6dc;border-radius:0}
+.lab progress{display:block;width:100%;height:6px;accent-color:#ee5516;margin:12px 0;border:none;border-radius:6px;overflow:hidden}
+.lab progress::-webkit-progress-bar{background:#ffe9db}
+.lab progress::-webkit-progress-value{background:#ee5516}
+.preview{overflow:hidden;isolation:isolate;border-radius:20px;pointer-events:none;margin-bottom:12px}
+.preview>div:first-child{height:155px!important}
+.preview+.shiftCard{margin-top:-32px;position:relative;z-index:1}
+.shell .mapBox>div:first-child{height:clamp(260px,57dvh,620px)!important}
+.archive,.receipt{display:grid;gap:12px;min-width:0}
+.archive input,.archive select,.lab select{min-width:0;max-width:100%;flex:1;padding:12px;background:white;border:1px solid #ebded5;border-radius:14px;color:inherit;font:inherit}
+.archive .actions>*{flex:1 1 130px}
+.receipt{background:white;padding:32px 18px;border-radius:22px;text-align:center;justify-items:center}
+.receipt svg{color:#00815a}
+.shell .emblem{width:100%;border-radius:32px;background:radial-gradient(circle,#ffe1cb 38%,#fff1e7 39%)}
 .shell [hidden] {
   display: none !important;
 }

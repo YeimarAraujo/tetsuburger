@@ -38,7 +38,7 @@ class LabBadge extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: color,
-                  fontSize: 12,
+                  fontSize: 10,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -233,6 +233,21 @@ class LabOrderCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (stage != 'Cancelado')
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: LinearProgressIndicator(
+                  borderRadius: BorderRadius.circular(8),
+                  color: _orange,
+                  backgroundColor: const Color(0xffffede3),
+                  value: switch (stage) {
+                    'Entregado' => 1.0,
+                    'En camino' => .75,
+                    'Aceptado' => .5,
+                    _ => .25,
+                  },
+                ),
+              ),
             detail(
               Icons.inventory_2_outlined,
               '${job["qty"]} × ${job["name"]}',
