@@ -40,6 +40,15 @@ void main() {
       final push = DriverPush(api, (_, _) {});
       await push.start();
       expect(push.labStatus, 'ios-pending');
+      messenger.setMockMethodCallHandler(DriverPush.channel, null);
+      await push.start(requestPermission: true);
+      expect(push.status, 'ios-check');
+      expect(push.labStatus, 'ios-pending');
+      messenger.setMockMethodCallHandler(DriverPush.channel, (call) async {
+        if (call.method == 'notifications') return permission;
+        calls.add(call);
+        return true;
+      });
       permission = 'denied';
       await push.start(requestPermission: true);
       expect(push.labStatus, 'ios-denied');

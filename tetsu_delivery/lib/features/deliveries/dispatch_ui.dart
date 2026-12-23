@@ -48,11 +48,14 @@ class StopCard extends StatelessWidget {
     required this.address,
     this.links,
     this.route,
+    this.routeVisible = false,
+    this.routeBusy = false,
     this.configure,
   });
   final String name, address;
   final Map? links;
   final VoidCallback? route, configure;
+  final bool routeVisible, routeBusy;
   @override
   Widget build(BuildContext context) {
     Widget action(String key, String label, IconData icon) =>
@@ -136,10 +139,16 @@ class StopCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (route != null)
-                FilledButton.icon(
-                  onPressed: route,
+                IconButton.filled(
+                  tooltip: routeVisible ? 'Ocultar ruta' : 'Ver ruta',
+                  onPressed: routeBusy ? null : route,
+                  isSelected: routeVisible,
+                  style: IconButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: const Color(0xffe75012),
+                  ),
                   icon: const Icon(Icons.near_me_outlined),
-                  label: const Text('Ver ruta'),
+                  selectedIcon: const Icon(Icons.near_me),
                 ),
               action('tel', 'Llamar', Icons.call_outlined),
               action('message', 'WhatsApp', Icons.chat_bubble_outline),

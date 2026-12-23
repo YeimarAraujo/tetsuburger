@@ -90,6 +90,10 @@ class DriverPush {
     'denied' => 'Avisos desactivados en Ajustes',
     'local' => 'Avisos locales permitidos · Sin push nativo',
     'ios-pending' => 'Permite avisos locales en el iPhone',
+    'ios-check' =>
+      'No se pudo consultar el permiso local. Revisa Ajustes > Notificaciones > Tetsu Delivery y vuelve a intentarlo.',
+    'registration-error' when isIOS =>
+      'Registro remoto de Apple pendiente. Revisa los avisos de la PWA.',
     'registration-error' => 'No se pudo registrar el teléfono',
     _ => 'Permite avisos de nuevos pedidos',
   };
@@ -152,12 +156,22 @@ class DriverPush {
   Future<bool> _registerChannels(bool requestPermission) async {
     status = 'registration-error';
     if (isIOS) {
-      local =
-          await channel.invokeMethod<String>(
-            'notifications',
-            requestPermission,
-          ) ??
-          'pending';
+      try {
+        local =
+            await channel.invokeMethod<String>(
+              'notifications',
+              requestPermission,
+            ) ??
+            'pending';
+      } on PlatformException {
+        local = 'pending';
+        status = 'ios-check';
+        return false;
+      } on MissingPluginException {
+        local = 'pending';
+        status = 'ios-check';
+        return false;
+      }
       if (local != 'granted' || !AppConfig.pushConfigured) {
         status = local == 'granted'
             ? 'local'

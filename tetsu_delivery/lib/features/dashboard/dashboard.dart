@@ -474,25 +474,33 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         padding: const EdgeInsets.all(18),
         children: [
           Material(
-            color: const Color(0xff151311),
+            color: Colors.white,
             borderRadius: BorderRadius.circular(24),
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: DefaultTextStyle(
-                style: const TextStyle(color: Colors.white, fontSize: 16),
+                style: const TextStyle(color: _ink, fontSize: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Tu turno',
+                    Text(
+                      !data.driver.dispatchEnabled
+                          ? 'DESPACHO PAUSADO'
+                          : data.driver.available
+                          ? '●  DISPONIBLE'
+                          : 'FUERA DE TURNO',
                       style: TextStyle(
-                        color: Color(0xffffa669),
+                        fontSize: 12,
+                        color:
+                            data.driver.available && data.driver.dispatchEnabled
+                            ? const Color(0xff127348)
+                            : _secondaryInk,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      data.driver.name,
+                      'Hola, ${data.driver.name}',
                       style: const TextStyle(
                         fontSize: 23,
                         fontWeight: FontWeight.w800,
@@ -506,13 +514,13 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                         data.driver.available
                             ? 'Disponible para pedidos'
                             : 'Fuera de turno',
-                        style: const TextStyle(color: Colors.white),
+                        style: const TextStyle(color: _ink),
                       ),
                       subtitle: data.driver.tracking && AppConfig.gpsEnabled
                           ? const Text(
                               'En turno compartes GPS incluso al salir de la app.',
                               style: TextStyle(
-                                color: Colors.white70,
+                                color: _secondaryInk,
                                 fontSize: 12,
                               ),
                             )
@@ -659,7 +667,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
             padding: const EdgeInsets.all(16),
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              color: _coal,
+              color: _warmSurface,
               borderRadius: BorderRadius.circular(17),
             ),
             child: Column(
@@ -668,15 +676,12 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
                 Text(
                   'Pedido #${order.number} · ${order.neighborhood}',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: _ink,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(height: 10),
-                const Text(
-                  'Tu tarifa',
-                  style: TextStyle(color: Colors.white70),
-                ),
+                const Text('Tu tarifa', style: TextStyle(color: _secondaryInk)),
                 Text(
                   money(order.rate),
                   style: const TextStyle(
