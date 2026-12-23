@@ -121,7 +121,7 @@ async function api<T>(token: string, path: string, body?: object): Promise<T> {
   }
 }
 
-function Tracking({job,token,preview}:{job:Job;token:string;preview:(p:DeliveryPoint)=>void}) {
+function Tracking({job,token}:{job:Job;token:string}) {
   const [enabled, setEnabled] = useState(true);
   const [retry, restart] = useState(0);
   const [note, setNote] = useState("");
@@ -177,7 +177,7 @@ function Tracking({job,token,preview}:{job:Job;token:string;preview:(p:DeliveryP
                 version: job.version,
               },
             );
-            if (live&&result.recorded){last=timestamp;if(job.id==="shift")preview({latitude:coords.latitude,longitude:coords.longitude});}
+            if(live&&result.recorded)last=timestamp;
             if (live)
               setNote(
                 result.recorded
@@ -212,7 +212,7 @@ function Tracking({job,token,preview}:{job:Job;token:string;preview:(p:DeliveryP
       window.removeEventListener("online", locate);
       clearInterval(timer);
     };
-  }, [enabled, job.id, job.version, token, retry,preview]);
+  }, [enabled, job.id, job.version, token, retry]);
   return (
     <>
       <LocationPermission hint="GPS de turno · Mantén la app visible" onGranted={() => {
@@ -451,7 +451,7 @@ function History({ token }: { token: string }) {
 }
 
 function Shift({ session }: { session: Session }) {
- const [fix,preview]=useState<DeliveryPoint>();
+
 
   const token = session.access_token;
   const [lab, enterLab] = useState<string | null>(null);
@@ -764,11 +764,63 @@ function Shift({ session }: { session: Session }) {
         ))}
       </nav>
 
-      {view?.driver.available && view.driver.tracking ? (
-        <Tracking preview={preview} job={active ?? ({ id: "shift", version: 0 } as Job)} token={token} />
+<div className={tab===0&&view?styles.turnList:undefined}>
+ {tab===0&&view&&<header><div className={styles.avatar}>{initials}</div><b>{view.driver.name}</b>
+               <span
+                className={cx(
+                  styles.shiftState,
+                  !(view.driver.dispatch_enabled && view.driver.available) &&
+                  styles.off,
+                )}
+              >
+                <span className={styles.dot} />
+                {view.driver.dispatch_enabled
+                  ? view.driver.available
+                    ? "DISPONIBLE"
+                    : "FUERA DE TURNO"
+                  : "DESPACHO PAUSADO"}
+              </span>
+ </header>}
+       {view?.driver.available && view.driver.tracking ? (
+        <Tracking job={active ?? ({ id: "shift", version: 0 } as Job)} token={token} />
       ) : (
         <LocationPermission hint={view?.driver.available ? "Seguimiento pausado por el negocio" : "Solo verifica el permiso. No comparte tu posición."} />
       )}
+ {tab===0&&view&&<>
+ <button className={styles.controlLine} onClick={async()=>{if(await activateAlerts())setPushOn(true)}}>
+ <Bell size={19}/><span>Avisos<small>{pushOn?"Activados · Revisar registro":"Activar avisos de pedidos"}</small></span><span aria-hidden>›</span></button>
+ {pushInfo&&<small role="status">{pushInfo}</small>}
+ <button className={styles.controlLine} onClick={()=>document.getElementById('bandeja')?.scrollIntoView({block:'start'})}>
+ <PackageCheck size={19}/><span>Tu bandeja<small>{view.assigned.length} asignados · {offerCount} disponibles · {view.assigned.filter(j=>!j.accepted_at).length} por aceptar</small></span><span aria-hidden>›</span></button>
+               <div className={styles.actions}>
+                <button
+                  className={
+                    view.driver.available ? styles.btnOff : styles.btnPrimary
+                  }
+                  disabled={
+                    busy ||
+                    (!view.driver.dispatch_enabled && !view.driver.available)
+                  }
+                  onClick={() =>
+                    refresh("availability", {
+                      available: !view.driver.available,
+                    })
+                  }
+                >
+                  <Power size={18} />
+                  {view.driver.available ? "Salir del turno" : "Activar turno"}
+                </button>
+                <button
+                  className={styles.btnGhost}
+                  disabled={busy}
+                  onClick={() => refresh()}
+                >
+                  <RefreshCw size={16} />
+                  Actualizar
+                </button>
+              </div>
+ </>}
+ </div>
       {message && (
         <section className={styles.card}>
           <p role="alert">{message}</p>
@@ -810,88 +862,13 @@ function Shift({ session }: { session: Session }) {
             )}
           </div>
 
-{tab===0&&active&&<section className={styles.card}>
+{tab===0&&active&&<section id="bandeja" className={styles.card}>
  <div className={styles.entryHead}><h2>Pedido #{active.order_number}</h2><span className={styles.tag}>{active.order_status==="EN_CAMINO"?"En camino":active.accepted_at?"Aceptado":"Por aceptar"}</span></div>
  {active.destination&&<div className={styles.preview}><StreetMap point={active.destination}/></div>}
  <h3>{active.address}</h3><p>{active.neighborhood} · Tarifa <b>{money(active.rate)}</b></p>
  <button className={styles.btnPrimary} onClick={()=>setTab(1)}><Route size={18}/>Ver ficha y ruta</button>
  </section>}
- {tab===0&& (<>
- {!active&&<div className={styles.preview}><StreetMap center={view.driver.available&&view.driver.tracking?fix:undefined}/></div>}
- <section className={styles.shiftCard}>
-              <span
-                className={cx(
-                  styles.shiftState,
-                  !(view.driver.dispatch_enabled && view.driver.available) &&
-                  styles.off,
-                )}
-              >
-                <span className={styles.dot} />
-                {view.driver.dispatch_enabled
-                  ? view.driver.available
-                    ? "DISPONIBLE"
-                    : "FUERA DE TURNO"
-                  : "DESPACHO PAUSADO"}
-              </span>
-              <h1>Hola, {view.driver.name}</h1>
-              <div className={styles.metrics}>
-                <div><b>{view.assigned.length}</b>Asignados</div>
-                <div><b>{view.assigned.filter(j=>!j.accepted_at).length}</b>Por aceptar</div>
-                <div><b>{offerCount}</b>Disponibles</div>
-              </div>
-              <div className={styles.actions}>
-                <button
-                  className={
-                    view.driver.available ? styles.btnOff : styles.btnPrimary
-                  }
-                  disabled={
-                    busy ||
-                    (!view.driver.dispatch_enabled && !view.driver.available)
-                  }
-                  onClick={() =>
-                    refresh("availability", {
-                      available: !view.driver.available,
-                    })
-                  }
-                >
-                  <Power size={18} />
-                  {view.driver.available ? "Salir del turno" : "Activar turno"}
-                </button>
-                <button
-                  className={styles.btnGhost}
-                  disabled={busy}
-                  onClick={() => refresh()}
-                >
-                  <RefreshCw size={16} />
-                  Actualizar
-                </button>
-              </div>
-            </section></>
-          )}
 
-          {tab === 0 && !pushOn && (
-            <section className={styles.card}>
-              <div className={styles.row}>
-                <Bell size={20} />
-                <b>Activa los avisos de pedidos</b>
-              </div>
-              <p className={styles.muted}>
-                Así te suena el teléfono cuando llegue un pedido, aunque tengas
-                la app cerrada. En iPhone ábrela desde el ícono de la pantalla
-                de inicio.
-              </p>
-              <button
-                className={styles.btnPrimary}
-                onClick={async () => {
-                  if (await activateAlerts()) setPushOn(true);
-                }}
-              >
-                <Bell size={18} />
-                Activar avisos
-              </button>
-              {pushInfo && <small role="status">{pushInfo}</small>}
-            </section>
-          )}
 
           {tab === 3 && (
             <section>
@@ -951,7 +928,7 @@ function Shift({ session }: { session: Session }) {
             <>
 {!active && (
                 <>
-                  <div
+<div id="bandeja"
                     className={cx(styles.row, styles.between)}
                     style={{ marginTop: 18 }}
                   >

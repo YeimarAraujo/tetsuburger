@@ -346,17 +346,17 @@
   color: var(--ink-2);
 }
 
-.shiftCard .btnPrimary {
+.turnList .btnPrimary {
   background: #e75012 !important;
   color: #fff !important;
 }
 
-.shiftCard .btnOff {
+.turnList .btnOff {
   background: #f7f6f4 !important;
   color: var(--ink-2) !important;
 }
 
-.shiftCard .btnGhost {
+.turnList .btnGhost {
   background: var(--brand-soft) !important;
   color: var(--brand-dark) !important;
   border-color: transparent !important;
@@ -941,7 +941,17 @@
 .lab progress::-webkit-progress-value{background:#ee5516}
 .preview{overflow:hidden;isolation:isolate;border-radius:20px;pointer-events:none;margin-bottom:12px}
 .preview>div:first-child{height:155px!important}
-.preview+.shiftCard{margin-top:-32px;position:relative;z-index:1}
+.turnList{background:white;padding:16px;border-radius:22px;border:1px solid #eee5df;box-shadow:0 6px 22px #71350d08;margin-bottom:14px}
+.turnList header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.turnList header b{flex:1;overflow-wrap:anywhere}
+.turnList header .shiftState{margin:0;border-radius:20px;background:#e6f8ef;color:#0b704a}
+.turnList header .off{background:#f6f3f1;color:#62554e}
+.shell .turnList .controlLine{width:100%;display:flex;align-items:center;text-align:left;justify-content:flex-start;gap:13px;padding:13px 6px;background:white;color:var(--ink);border:none;border-top:1px solid #f2eae5;border-radius:0}
+.controlLine svg,.controlLine span:last-child{color:#ca470a}
+.controlLine span:first-of-type{flex:1}
+.controlLine small{display:block;color:var(--ink-2);font-size:12px;font-weight:400;margin-top:3px}
+.turnList .actions{margin-top:10px}
+.turnList .actions button{flex:1}
 .shell .mapBox>div:first-child{height:clamp(260px,57dvh,620px)!important}
 .archive,.receipt{display:grid;gap:12px;min-width:0}
 .archive input,.archive select,.lab select{min-width:0;max-width:100%;flex:1;padding:12px;background:white;border:1px solid #ebded5;border-radius:14px;color:inherit;font:inherit}
