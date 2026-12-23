@@ -148,5 +148,5 @@ export function useLab(role: LabRole, db?: SupabaseClient, token?: string) {
     j: LabJob,
     fields: Record<string, unknown> = {},
   ) => run(action, { job: j.id, rev: j.rev, driver: j.driver, ...fields });
-  return { view, run, act, route, latency, error, busy };
+  return { view, run, act, route, hideRoute: () => draw(undefined), latency, error, busy };
 }

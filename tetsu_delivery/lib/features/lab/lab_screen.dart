@@ -527,6 +527,7 @@ class _LabState extends State<LabScreen> {
   }
 
   Widget card(Map job) {
+    final visible = route != null && routeJob == job['id'];
     final action = const {
       'Listo': 'accept',
       'Asignado': 'accept',
@@ -544,15 +545,25 @@ class _LabState extends State<LabScreen> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text('${job["qty"]} × ${job["name"]} · ${job["address"]}'),
-            if (route != null && routeJob == job['id'] && action != null)
-              drawRoute(route!),
+            if (visible && action != null) drawRoute(route!),
             if (action != null && job['driver'] != null)
               StopCard(
                 name: 'Cliente de prueba',
                 address: job['address'],
                 links: contact,
                 configure: choosePhone,
-                route: busy ? null : () => run('route', job: job),
+                routeVisible: visible,
+                routeBusy: busy && !visible,
+                route: () {
+                  if (visible) {
+                    setState(() {
+                      route = null;
+                      routeJob = null;
+                    });
+                  } else {
+                    run('route', job: job);
+                  }
+                },
               ),
             if (action != null)
               Wrap(
@@ -564,7 +575,7 @@ class _LabState extends State<LabScreen> {
                       action == 'accept'
                           ? 'Aceptar'
                           : action == 'depart'
-                          ? 'Salir en ruta'
+                          ? 'En camino'
                           : 'Pedido entregado',
                     ),
                   ),

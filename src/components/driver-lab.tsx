@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { requestLab, useLab } from "@/features/delivery/use-lab";
 import {contact} from "@/features/delivery/logistics";
 import styles from "@/features/delivery/reparto.module.css";
-import {Bike,Route,History,UserRound,Phone,MapPin,MessageCircle} from "lucide-react";
+import {Bike,Route,History,UserRound,Phone,MapPin,MessageCircle,Navigation} from "lucide-react";
 import { LabMap } from "./lab-map";
 import { LocationPermission } from "./location-permission";
 export function DriverLab({
@@ -20,7 +20,7 @@ export function DriverLab({
   pushInfo:string;
   exit: () => void;
 }) {
-  const { view: v, run, act, error, busy, route } = useLab("driver", db, token);
+  const { view: v, run, act, error, busy, route, hideRoute } = useLab("driver", db, token);
   const [code, type] = useState(initial),
     [gps, toggle] = useState(false),
     [note, say] = useState("");
@@ -251,7 +251,7 @@ export function DriverLab({
           )}
           {j.stage === "Aceptado" && (
             <button disabled={busy} onClick={() => act("depart", j)}>
-              Salir en ruta
+              En camino
             </button>
           )}
           {j.stage === "En camino" && (
@@ -261,8 +261,15 @@ export function DriverLab({
           )}
           {j.driver && !["Cancelado", "Entregado"].includes(j.stage) && (
             <>
-              <button disabled={busy} onClick={() => act("route", j)}>
-                Ver ruta
+              <button
+                type="button"
+                className={styles.routeToggle}
+                aria-label={route?.job === j.id ? "Ocultar ruta" : "Ver ruta"}
+                aria-pressed={route?.job === j.id}
+                disabled={busy && route?.job !== j.id}
+                onClick={() => route?.job === j.id ? hideRoute() : act("route", j)}
+              >
+                <Navigation size={20} fill={route?.job === j.id ? "currentColor" : "none"} />
               </button>
               {links?<div className={styles.contacts}><a href={links.tel}><Phone size={18}/>Llamar</a><a href={links.message}><MessageCircle size={18}/>WhatsApp</a><a href={links.location}><MapPin size={18}/>Pedir ubicación</a></div>:<button onClick={()=>select(3)}>Elegir teléfono de prueba</button>}
               {route?.job === j.id && (

@@ -1,9 +1,37 @@
 import 'package:delivery/features/authentication/login.dart';
 import 'package:delivery/features/dashboard/dashboard.dart';
+import 'package:delivery/features/deliveries/dispatch_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('Ruta sin texto visible, se abre y se oculta al segundo toque', (
+    t,
+  ) async {
+    var visible = false;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, update) => StopCard(
+              name: 'Cliente',
+              address: 'Destino',
+              routeVisible: visible,
+              route: () => update(() => visible = !visible),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Ver ruta'), findsNothing);
+    await t.tap(find.byTooltip('Ver ruta'));
+    await t.pumpAndSettle();
+    expect(visible, isTrue);
+    await t.tap(find.byTooltip('Ocultar ruta'));
+    await t.pumpAndSettle();
+    expect(visible, isFalse);
+  });
+
   testWidgets('Ingreso y vueltas en pantalla estrecha', (t) async {
     t.view.physicalSize = const Size(320, 640);
     t.view.devicePixelRatio = 1;

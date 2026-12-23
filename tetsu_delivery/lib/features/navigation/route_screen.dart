@@ -160,7 +160,16 @@ class _RouteScreenState extends ConsumerState<RouteScreen> {
   }
 
   Widget _layout(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Ruta de entrega')),
+    appBar: AppBar(
+      title: const Text('Ruta de entrega'),
+      actions: [
+        IconButton(
+          tooltip: 'Ocultar ruta',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.near_me),
+        ),
+      ],
+    ),
     body: SafeArea(
       child: FutureBuilder<_RouteDetails>(
         future: route,

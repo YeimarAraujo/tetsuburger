@@ -831,6 +831,15 @@
 .offer,.entry,.card {box-shadow:0 3px 12px #37221306}
 @media(max-height:600px){.emblem{display:none}.login{padding-top:0}}
 @media(max-width:380px){.shell main{padding-inline:10px}.brandTag{display:none}.filters{flex-wrap:wrap}.contacts{display:flex;flex-wrap:wrap}.contacts a{flex:1 1 100px}}
+.shell button.routeToggle {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--brand);
+  color: white;
+}
+
 .shell [hidden] {
   display: none !important;
 }
