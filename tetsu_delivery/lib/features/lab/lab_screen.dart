@@ -1,4 +1,6 @@
 import '../deliveries/dispatch_ui.dart';
+import '../authentication/login.dart';
+import 'lab_cards.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -534,190 +536,183 @@ class _LabState extends State<LabScreen> {
       'Aceptado': 'depart',
       'En camino': 'deliver',
     }[job['stage']];
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'PRUEBA-${job["number"]} · ${job["stage"]}',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            Text('${job["qty"]} × ${job["name"]} · ${job["address"]}'),
-            if (visible && action != null) drawRoute(route!),
-            if (action != null && job['driver'] != null)
-              StopCard(
-                name: 'Cliente de prueba',
-                address: job['address'],
-                links: contact,
-                configure: choosePhone,
-                routeVisible: visible,
-                routeBusy: busy && !visible,
-                route: () {
-                  if (visible) {
-                    setState(() {
-                      route = null;
-                      routeJob = null;
-                    });
-                  } else {
-                    run('route', job: job);
-                  }
-                },
-              ),
-            if (action != null)
-              Wrap(
-                spacing: 8,
-                children: [
-                  FilledButton(
-                    onPressed: busy ? null : () => run(action, job: job),
-                    child: Text(
-                      action == 'accept'
-                          ? 'Aceptar'
-                          : action == 'depart'
-                          ? 'En camino'
-                          : 'Pedido entregado',
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
+    return LabOrderCard(
+      job: job,
+      map: visible && action != null ? drawRoute(route!) : null,
+      contact: action != null && job['driver'] != null
+          ? StopCard(
+              name: 'Cliente de prueba',
+              address: job['address'],
+              links: contact,
+              configure: choosePhone,
+              routeVisible: visible,
+              routeBusy: busy && !visible,
+              route: () {
+                if (visible) {
+                  setState(() {
+                    route = null;
+                    routeJob = null;
+                  });
+                } else {
+                  run('route', job: job);
+                }
+              },
+            )
+          : null,
+      onPressed: busy || action == null ? null : () => run(action, job: job),
+      label: switch (action) {
+        'accept' => 'Aceptar pedido',
+        'depart' => 'En camino',
+        'deliver' => 'Pedido entregado',
+        _ => null,
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(data == null ? 'Entrar a prueba' : driverName),
-      actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 14),
-          child: Chip(
-            label: Text(
-              'PRUEBA ${code ?? ""}',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-            ),
-            backgroundColor: const Color(0xffffeadb),
-            side: BorderSide.none,
-          ),
-        ),
-      ],
+      centerTitle: false,
+      title: const FittedBox(fit: BoxFit.scaleDown, child: BrandMark(size: 36)),
     ),
     bottomNavigationBar: data == null
         ? null
         : DispatchNav(page, (i) => setState(() => page = i)),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (page != 1 &&
-            (data == null || page == 2 || widget.push.deviceId == null))
-          alerts(),
-        if (busy && data == null) const LinearProgressIndicator(),
-        if (error.isNotEmpty) Text(error),
-        if (data == null) ...[
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              'Al entrar compartes GPS durante el ensayo, incluso en segundo plano. Sal para detenerlo.',
-            ),
-          ),
-          TextField(
-            controller: field,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            decoration: const InputDecoration(labelText: 'Código de la sesión'),
-          ),
-          FilledButton(
-            onPressed: busy || activating ? null : join,
-            child: const Text('Entrar a la prueba'),
-          ),
-          OutlinedButton.icon(
-            onPressed: busy ? null : scan,
-            icon: const Icon(Icons.qr_code),
-            label: const Text('Leer QR'),
-          ),
-        ] else if (page == 1) ...[
-          const Text('Historial de la sesión'),
-          if (!(data!['jobs'] as List).any(finished))
-            const Text('Aún no hay entregas finalizadas.'),
-          for (final j in data!['jobs'])
-            if (finished(j)) card(j),
-        ] else if (page == 0) ...[
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(
-              Icons.gps_fixed,
-              color: gps == null ? Colors.grey : Colors.teal,
-            ),
-            title: Text(gpsText, style: const TextStyle(fontSize: 13)),
-            trailing: gps == null
-                ? OutlinedButton(
-                    onPressed: toggleGps,
-                    child: const Text('Compartir GPS'),
-                  )
-                : null,
-          ),
-          if ((data!['jobs'] as List).every(finished))
-            const Text('Esperando pedidos…'),
-          for (final j in data!['jobs'])
-            if (!finished(j)) card(j),
-        ] else ...[
-          ListTile(
-            title: const Text('Contacto de prueba'),
-            subtitle: Text(phone ?? 'Solo durante esta sesión'),
-            onTap: choosePhone,
-            trailing: const Icon(Icons.edit_outlined),
-          ),
-          ListTile(
-            title: Text(gpsText),
-            subtitle: const Text(
-              'El GPS continúa en segundo plano hasta salir de la prueba.',
-            ),
-          ),
-          Wrap(
-            spacing: 8,
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              OutlinedButton(
-                onPressed: () async {
-                  await widget.ring();
-                  if (context.mounted &&
-                      await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('¿Escuchaste la alerta?'),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('No'),
-                                ),
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('Sí'),
-                                ),
-                              ],
-                            ),
-                          ) ==
-                          true) {
-                    await run('sound');
-                  }
-                },
-                child: const Text('Probar sonido'),
-              ),
-              OutlinedButton(
-                onPressed: busy ? null : () => run('reconnect'),
-                child: const Text('Comprobar conexión'),
-              ),
+              if (data != null)
+                LabSessionCard(
+                  title: page == 0
+                      ? 'Pedidos'
+                      : page == 1
+                      ? 'Historial'
+                      : driverName,
+                  code: code ?? '',
+                  gps: gpsText,
+                  gpsRunning: gps != null,
+                  remote: widget.push.deviceId != null,
+                  local: widget.push.isIOS && widget.push.local == 'granted',
+                  onGps: toggleGps,
+                  onAlerts: () => setState(() => page = 2),
+                ),
+              if (data == null || page == 2) alerts(),
+              if (busy && data == null) const LinearProgressIndicator(),
+              if (error.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xffffece9),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    error,
+                    style: const TextStyle(color: Color(0xff9e3027)),
+                  ),
+                ),
+              if (data == null) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'Al entrar compartes GPS durante el ensayo, incluso en segundo plano. Sal para detenerlo.',
+                  ),
+                ),
+                TextField(
+                  controller: field,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'Código de la sesión',
+                  ),
+                ),
+                FilledButton(
+                  onPressed: busy || activating ? null : join,
+                  child: const Text('Entrar a la prueba'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: busy ? null : scan,
+                  icon: const Icon(Icons.qr_code),
+                  label: const Text('Leer QR'),
+                ),
+              ] else if (page == 1) ...[
+                if (!(data!['jobs'] as List).any(finished))
+                  const Text('Aún no hay entregas finalizadas.'),
+                for (final j in data!['jobs'])
+                  if (finished(j)) card(j),
+              ] else if (page == 0) ...[
+                if ((data!['jobs'] as List).every(finished))
+                  const Text('Esperando pedidos…'),
+                for (final j in data!['jobs'])
+                  if (!finished(j)) card(j),
+              ] else ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.phone_outlined),
+                    title: const Text('Contacto de prueba'),
+                    subtitle: Text(phone ?? 'Solo durante esta sesión'),
+                    onTap: choosePhone,
+                    trailing: const Icon(Icons.edit_outlined),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'El GPS continúa en segundo plano hasta salir de la prueba.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () async {
+                        await widget.ring();
+                        if (context.mounted &&
+                            await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('¿Escuchaste la alerta?'),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('No'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Sí'),
+                                      ),
+                                    ],
+                                  ),
+                                ) ==
+                                true) {
+                          await run('sound');
+                        }
+                      },
+                      child: const Text('Probar sonido'),
+                    ),
+                    OutlinedButton(
+                      onPressed: busy ? null : () => run('reconnect'),
+                      child: const Text('Comprobar conexión'),
+                    ),
+                  ],
+                ),
+
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Salir de la prueba'),
+                ),
+              ],
             ],
           ),
-
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Salir de la prueba'),
-          ),
-        ],
-      ],
+        ),
+      ),
     ),
   );
 }
