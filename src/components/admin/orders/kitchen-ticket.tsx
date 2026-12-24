@@ -12,9 +12,7 @@ import type { BoardOrder } from "./orders-board";
 import { useState, useEffect, useRef } from "react";
 import { getOrderConsumptionBreakdown } from "@/features/orders/consumption-actions";
 
-// Se conserva "Cocina"/"Despacho" para no romper otros usos (modo práctica),
-// pero ahora hay UNA sola comanda: el parámetro ya no cambia el contenido.
-type Mode = "Cocina" | "Despacho" | "Comanda";
+type Mode = "Cocina" | "Despacho" | "Comanda" | "Cliente";
 
 type Line = {
   text: string;
@@ -28,24 +26,33 @@ type Line = {
 const PAPER_MM = 58 as 58 | 80;
 const W = PAPER_MM === 80 ? 576 : 384; // píxeles a 203 dpi (área imprimible)
 const PRINT_MM = PAPER_MM === 80 ? 72 : 48; // área imprimible en mm
-const PAD = 12;
+const PAD = 13;
 const MAX = W - PAD * 2;
 
-// Cambia a true cuando el logo ya esté arreglado para que vuelva a salir en la comanda.
-const SHOW_LOGO = false;
-
 const LOGO_SRC = "/images/g1.webp";
-// 0–255: sube el número para que salga MÁS negro, bájalo para que salga más claro.
-const LOGO_THRESHOLD = 170;
-let logoPromise: Promise<HTMLImageElement | undefined> | null = null;
-
-/** Carga el logo una sola vez. Si falla o está desactivado, la comanda sale sin logo. */
-export function loadLogo() {
-  if (!SHOW_LOGO) return Promise.resolve(undefined);
-  logoPromise ??= new Promise((resolve) => {
+// https://tetsuburger.vercel.app/#menu · nivel Q, 6 px por módulo y margen de 4 módulos.
+const MENU_QR_SRC = "/images/qr-menu-tetsu.png";
+const MENU_QR_SIZE = 246;
+function loadMenuQR() {
+  return new Promise<HTMLImageElement | undefined>((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(undefined);
+    img.src = MENU_QR_SRC;
+  });
+}
+// g1 tiene el personaje blanco sobre naranja. Imprimir solo el personaje.
+const LOGO_THRESHOLD = 170;
+let logoPromise: Promise<HTMLImageElement | undefined> | null = null;
+
+export function loadLogo() {
+  logoPromise ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => {
+      logoPromise = null;
+      resolve(undefined);
+    };
     img.src = LOGO_SRC;
   });
   return logoPromise;
@@ -58,16 +65,18 @@ function cashToCollect(order: BoardOrder) {
 
 export function ticket(
   order: BoardOrder,
-  _mode: Mode,
+  mode: Mode,
   changes: string[],
   courier?: string,
   logo?: HTMLImageElement,
+  menuQR?: HTMLImageElement,
 ) {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas");
   const lines: Line[] = [];
+  const client = mode === "Cliente";
 
   function add(
     text: string,
@@ -77,6 +86,11 @@ export function ticket(
     if (!ctx) return;
     ctx.font = "bold " + size + "px Arial";
     const rightW = opts.right ? ctx.measureText(opts.right).width + 12 : 0;
+    if (opts.right && rightW > MAX * 0.65) {
+      add(text, size);
+      add(opts.right, size, { center: true });
+      return;
+    }
     const max = MAX - rightW;
     const pieces: string[] = [];
     let line = "";
@@ -115,7 +129,7 @@ export function ticket(
   /* ── Encabezado ── */
   if (order.origin === "PRUEBA") add("PRUEBA · NO PREPARAR", 28);
   add("TETSU BURGER", 28, { center: true });
-  add("COMANDA " + num, 28, { center: true });
+  add((client ? "PEDIDO " : "COMANDA ") + num, 28, { center: true });
   if (isPickup) add("RECOGER EN EL LOCAL", 18, { center: true, invert: true });
   if (order.status === "PENDIENTE") add("PENDIENTE DE CONFIRMACIÓN", 22, { center: true });
   add(
@@ -130,36 +144,48 @@ export function ticket(
   );
 
   add(" ", 8);
-  // Transferencia: pequeña y normal. Efectivo y mixto: grande en franja negra.
-  if (order.payment_method === "TRANSFERENCIA")
-    add("Pago: " + paymentLabel(order.payment_method), 20, { center: true });
-  else
-    add(paymentLabel(order.payment_method).toUpperCase(), 44, {
-      invert: true,
-      center: true,
-    });
-  if (order.payment_method === "MIXTO") {
+  const transfer = order.payment_method === "TRANSFERENCIA";
+  const mixed = order.payment_method === "MIXTO";
+  add(paymentLabel(order.payment_method).toUpperCase(), client ? 30 : transfer ? 36 : 44,
+    { invert: true, center: true });
+  const cash = cashToCollect(order);
+  const bank = Number(order.transfer_amount);
+  const invalidSplit = mixed && (order.cash_amount == null || order.transfer_amount == null ||
+    cash < 0 || bank < 0 || !(Math.abs(cash + bank - Number(order.total)) <= 0.01));
+  if (invalidSplit) {
+    add("Distribución del pago por confirmar", 18);
+  } else if (mixed) {
     add("Efectivo", 24, { right: formatCOP(Number(order.cash_amount ?? 0)) });
     add("Transferencia", 24, {
       right: formatCOP(Number(order.transfer_amount ?? 0)),
     });
   }
-  const cash = cashToCollect(order);
-  // Transferencia: sin línea de cobro, solo se muestra el medio de pago.
-  if (cash > 0)
-    add("COBRAR EFECTIVO: " + formatCOP(cash), 28, { center: true });
+  if ((mixed || order.payment_method === "EFECTIVO") && order.status !== "ENTREGADO") {
+    if (isDelivery && order.delivery_fee_pending)
+      add("Cobro por confirmar", 21, { center: true });
+    else if (!invalidSplit && Number.isFinite(cash) && cash > 0)
+      add("COBRAR " + formatCOP(cash), 28, { center: true });
+  }
 
   /* ── Cliente / entrega ── */
-  divider();
-  add(order.customer_name, 18);
-  add(order.customer_phone || "Sin teléfono", 18);
-  if (isDelivery) {
-    add(order.customer_address || "Falta dirección", 18);
-    add("Domiciliario: " + (courier || "Por asignar"), 18);
+  function recipient() {
+    divider();
+    add(order.customer_name, 24);
+    const phone = order.customer_phone?.replace(/\D/g, "");
+    if (!client) add(order.customer_phone || "Sin teléfono", 21);
+    else if (phone?.length >= 7) add("Tel. •••• " + phone.slice(-4), 21);
+    if (isDelivery) {
+      const [address, neighborhood] = (order.customer_address ?? "").split(/,\s*barrio\s*:\s*/i);
+      add(address.trim() || "Dirección por confirmar", 22);
+      if (neighborhood?.trim()) add("Barrio: " + neighborhood.trim(), 21);
+      if (!client || courier) add("Domiciliario: " + (courier || "Por asignar"), 18);
+    }
   }
+  if (mode !== "Cocina") recipient();
   divider();
 
   /* ── Productos con precio ── */
+  if (client) add("Detalle del pedido", 20, { right: "COP" });
   for (const item of order.items ?? []) {
     const lineTotal = item.is_gift ? 0 : lineUnitValue(item) * item.quantity;
     add(
@@ -167,6 +193,8 @@ export function ticket(
       20,
       { right: item.is_gift ? "Regalo" : formatCOP(lineTotal) },
     );
+    if (client && !item.is_gift && item.quantity > 1)
+      add("Valor unitario " + formatCOP(lineUnitValue(item)), 17);
     for (const a of item.order_item_addons ?? [])
       add(
         "+ " +
@@ -181,6 +209,7 @@ export function ticket(
       );
   }
 
+  if (mode === "Cocina") recipient();
   /* ── Ajustes de insumos (sin tomate, etc.) ── */
   if (changes.length) {
     divider();
@@ -206,11 +235,21 @@ export function ticket(
     });
   const adj = Number(order.final_adjustment ?? 0);
   if (adj !== 0)
-    add("Ajuste", 22, { right: (adj > 0 ? "- " : "+ ") + formatCOP(Math.abs(adj)) });
-  add("TOTAL", 30, { right: formatCOP(Number(order.total)) });
+    add(adj > 0 ? "Descuento" : "Recargo", 22, { right: (adj > 0 ? "- " : "+ ") + formatCOP(Math.abs(adj)) });
+  add(isDelivery && order.delivery_fee_pending ? "PROVISIONAL" : "TOTAL", 27, { right: formatCOP(Number(order.total)) });
 
   add(" ", 12);
-  add("Comanda interna · No es factura", 18, { center: true });
+  if (client) {
+    add("¡Gracias por elegir Tetsu Burger!", 19, { center: true });
+    divider();
+    add("Resumen informativo del pedido. No acredita el pago ni sustituye la factura de venta o el documento equivalente.", 15, { center: true });
+    add("Estatuto Tributario, arts. 615 y 616-1.", 14, { center: true });
+    add("Decreto 1625 de 2016, art. 1.6.1.4.11.", 14, { center: true });
+    divider();
+    add("¿Otro pedido?", 23, { center: true });
+    add(menuQR ? "Escanea para ver el menú" : "Visita nuestro menú", 19, { center: true });
+    add("tetsuburger.vercel.app", 17, { center: true });
+  } else add("Comanda interna · No es factura", 18, { center: true });
 
   /* ── Dibujo ── */
   // Logo arriba, centrado (máx. 160 × 150 px, proporción original).
@@ -219,7 +258,8 @@ export function ticket(
   const logoH = logo ? Math.round(logo.naturalHeight * scale) : 0;
   const logoSpace = logo ? logoH + 10 : 0;
 
-  const height = lines.reduce((n, l) => n + l.size + 9, 30) + logoSpace;
+  const qrSpace = client && menuQR ? MENU_QR_SIZE : 0;
+  const height = lines.reduce((n, l) => n + l.size + 9, 30) + logoSpace + qrSpace;
   if (height > 16000) throw new Error("Comanda demasiado larga");
   canvas.height = height;
   ctx.fillStyle = "white";
@@ -239,7 +279,7 @@ export function ticket(
       const d = img.data;
       for (let i = 0; i < d.length; i += 4) {
         const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        const v = lum < LOGO_THRESHOLD ? 0 : 255; // oscuro → negro, claro → blanco
+        const v = lum >= LOGO_THRESHOLD ? 0 : 255;
         d[i] = d[i + 1] = d[i + 2] = v;
         d[i + 3] = 255;
       }
@@ -270,11 +310,15 @@ export function ticket(
   }
   ctx.textAlign = "left";
 
+  if (client && menuQR) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(menuQR, (W - MENU_QR_SIZE) / 2, y, MENU_QR_SIZE, MENU_QR_SIZE);
+  }
   const raw = atob(canvas.toDataURL("image/png").split(",")[1]);
   if (!raw) throw new Error("PNG");
   return new File(
     [Uint8Array.from(raw, (c) => c.charCodeAt(0))],
-    "Comanda-" + (order.origin === "PRUEBA" ? order.id : order.order_number) + ".png",
+    (client ? "Pedido-cliente-" : "Comanda-") + (order.origin === "PRUEBA" ? order.id : order.order_number) + ".png",
     { type: "image/png" },
   );
 }
@@ -311,12 +355,16 @@ export function KitchenTicket({
     !order.items?.length
   )
     return null;
-  async function open() {
+  async function open(mode: "Comanda" | "Cliente") {
     setBusy(true);
     try {
-      const logo = await loadLogo();
+      const [logo, menuQR] = await Promise.all([
+        loadLogo(), mode === "Cliente" ? loadMenuQR() : undefined,
+      ]);
+      if (mode === "Cliente" && !menuQR) toast.warning("No se pudo cargar el QR. Se imprimirá la dirección web.");
+      if (!logo) toast.warning("No se pudo cargar el logo. Revisa la vista previa.");
       if (order.origin === "PRUEBA") {
-        const image = ticket(order, "Comanda", practiceChanges ?? [], courier, logo);
+        const image = ticket(order, mode, practiceChanges ?? [], courier, logo, menuQR);
         setPreview({ image, url: URL.createObjectURL(image) });
         return;
       }
@@ -324,9 +372,9 @@ export function KitchenTicket({
       if (!info.items) throw Error();
       const image = ticket(
         order,
-        "Comanda",
+        mode,
         info.items
-          .filter((x) => x.overrideQty !== null)
+          .filter((x) => x.overrideQty !== null && (mode !== "Cliente" || x.overrideQty === 0))
           .map((x) =>
             x.overrideQty === 0
               ? "Sin " + x.name
@@ -334,6 +382,7 @@ export function KitchenTicket({
           ),
         courier,
         logo,
+        menuQR,
       );
       setPreview({ image, url: URL.createObjectURL(image) });
     } catch {
@@ -379,10 +428,14 @@ export function KitchenTicket({
         type="button"
         className="flex-1"
         disabled={busy}
-        onClick={() => void open()}
+        onClick={() => void open("Comanda")}
       >
         <Printer className="size-4" />
         {busy ? "…" : "Comanda"}
+      </Button>
+      <Button type="button" variant="outline" className="flex-1" disabled={busy}
+        onClick={() => void open("Cliente")} aria-label="Comanda para el cliente">
+        Copia cliente
       </Button>
       <dialog
         ref={dialog}

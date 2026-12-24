@@ -23,6 +23,56 @@ it.each([
   const order={origin,status,items:Array(count).fill({})} as unknown as BoardOrder;
   const html=renderToStaticMarkup(createElement(KitchenTicket,{order}));
   expect(html.includes("Comanda")).toBe(visible);
+  expect(html.includes("Copia cliente")).toBe(visible);
+});
+
+it("identifica la copia informativa y evita instrucciones de recaudo",()=>{
+  const lines:string[]=[];
+  const ctx={measureText:(s:string)=>({width:s.length*11}),fillRect:vi.fn(),fillText:(s:string)=>lines.push(s),drawImage:vi.fn()};
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>ctx,toDataURL:()=>"data:image/png;base64,AQ=="})});
+  try {
+    const order={order_number:12,customer_name:"Ana",customer_phone:"3001234567",origin:"WEB",status:"LISTO",delivery_type:"DOMICILIO",delivery_fee_pending:true,created_at:"2026-12-17T12:00:00Z",payment_method:"MIXTO",cash_amount:12000,transfer_amount:8000,items:[{product_name:"Combo",quantity:2,unit_price:10000}],total:20000,subtotal:20000} as unknown as BoardOrder;
+    const qr={} as HTMLImageElement;
+    const file=ticket(order,"Cliente",["Sin cebolla"],undefined,undefined,qr);
+    expect(lines.slice(-2)).toEqual(["Escanea para ver el menú","tetsuburger.vercel.app"]);
+    expect(ctx.drawImage).toHaveBeenCalledWith(qr,69,expect.any(Number),246,246);
+    const content=lines.join(" ");
+    expect(file.name).toBe("Pedido-cliente-12.png");
+    expect(content).not.toContain("NO ES FACTURA DE VENTA");
+    expect(content).not.toContain("COPIA DEL CLIENTE");
+    for(const part of ["ni sustituye la factura de venta","615 y 616-1","1.6.1.4.11","4567","Sin cebolla","Efectivo","Transferencia","PROVISIONAL","Valor unitario"]) expect(content).toContain(part);
+    expect(content).not.toMatch(/3001234567|COBRAR |Comanda interna/);
+    lines.length=0;
+    ticket(order,"Comanda",[],undefined,undefined,qr);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+    expect(lines).not.toContain("Escanea para ver el menú");
+  }finally{vi.unstubAllGlobals()}
+});
+
+it.each(["Comanda","Cliente"] as const)("indica solo el efectivo por cobrar en %s",mode=>{
+  const lines:string[]=[];
+  const ctx={measureText:(s:string)=>({width:s.length*12}),fillRect:vi.fn(),fillText:(s:string)=>lines.push(s)};
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>ctx,toDataURL:()=>"data:image/png;base64,AQ=="})});
+  try {
+    const order={order_number:12,customer_name:"Ana",status:"LISTO",delivery_type:"RECOGIDA",created_at:"2026-12-17T12:00:00Z",total:20000,subtotal:20000,cash_amount:12000,transfer_amount:8000} as unknown as BoardOrder;
+    for(const payment_method of ["EFECTIVO","MIXTO","TRANSFERENCIA"] as const){
+      lines.length=0;
+      ticket({...order,payment_method},mode,[]);
+      expect(lines).toContain(payment_method);
+      const amounts=lines.filter(s=>s.startsWith("COBRAR ")).map(s=>s.replace(/\D/g,""));
+      expect(amounts).toEqual(payment_method==="TRANSFERENCIA"?[]:[payment_method==="MIXTO"?"12000":"20000"]);
+    }
+    lines.length=0;
+    ticket({...order,id:"PRUEBA-001",origin:"PRUEBA",delivery_type:"DOMICILIO",
+      payment_method:"EFECTIVO",cash_amount:null,transfer_amount:null,total:287000,subtotal:287000,
+      items:[{id:"1",product_name:"Combo navideño",quantity:7,unit_price:41000,order_item_addons:[]}]},mode,[]);
+    expect(lines).toContain("PRUEBA · NO PREPARAR");
+    expect(lines[lines.indexOf("EFECTIVO")+1].replace(/\s/g,"")).toBe("COBRAR$287.000");
+    lines.length=0;
+    ticket({...order,payment_method:"MIXTO",transfer_amount:null},mode,[]);
+    ticket({...order,payment_method:"EFECTIVO",status:"ENTREGADO"},mode,[]);
+    expect(lines.join(" ")).not.toContain("COBRAR ");
+  }finally{vi.unstubAllGlobals()}
 });
 
 it.each(["RECOGIDA","LOCAL","DOMICILIO"])("identifica la recogida en la comanda de %s",delivery_type=>{
@@ -77,6 +127,8 @@ it.each(["Cocina","Despacho"] as const)("prioridad y ancho térmico de %s",mode=
     const file=ticket(order,mode,["Sin cebolla"],"Pedro");
     expect(file.type).toBe("image/png");
     expect(lines.every(l=>l.length*12<=358)).toBe(true);
+    expect(lines).toContain("Calle 38");
+    expect(lines[lines.indexOf("Calle 38")+1]).toBe("Barrio: Centro");
     const text=lines.join(" ");
     for(const s of ["Ana López","3001234567","Barrio: Centro","Queso","Sin cebolla","Pedro","Torre","2 x Doble"])expect(text).toContain(s);
     expect(text.indexOf("Ana López")<text.indexOf("Doble")).toBe(mode==="Despacho");
