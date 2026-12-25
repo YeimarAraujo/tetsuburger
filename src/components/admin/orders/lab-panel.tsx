@@ -31,7 +31,7 @@ function labTicket(j: LabJob) {
         barrio: "Ensayo",
         courier: "",
         deliveryType: "DOMICILIO",
-        paymentMethod: "PRUEBA",
+        paymentMethod: "EFECTIVO",
         cash: null,
         notes: "No despachar",
         fee: 0,
@@ -44,7 +44,8 @@ function labTicket(j: LabJob) {
       [],
       j.created,
     ).order,
-    status: "CONFIRMADO" as const,
+    status: j.stage === "Entregado" ? "ENTREGADO" as const
+      : j.stage === "Cancelado" ? "CANCELADO" as const : "CONFIRMADO" as const,
   };
 }
 export function LabPanel({

@@ -3,55 +3,64 @@
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { kitchenTicketLines, type TicketLine, type TicketMode } from "@/features/orders/kitchen-ticket-lines";
 import type { BoardOrder } from "./orders-board";
-import { kitchenTicketLines, type TicketLine } from "@/features/orders/kitchen-ticket-lines";
 
 import { useState, useEffect, useRef } from "react";
 import { enqueueKitchenPrint, kitchenPrintStatus } from "@/features/orders/print-actions";
 import { getOrderConsumptionBreakdown } from "@/features/orders/consumption-actions";
 
-// Se conserva "Cocina"/"Despacho" para no romper otros usos (modo práctica),
-// pero ahora hay UNA sola comanda: el parámetro ya no cambia el contenido.
-type Mode = "Cocina" | "Despacho" | "Comanda";
+type Mode = TicketMode;
 
 // Ancho del papel de tu impresora térmica: 58 o 80 (mm). Cámbialo aquí.
 const PAPER_MM = 58 as 58 | 80;
 const W = PAPER_MM === 80 ? 576 : 384; // píxeles a 203 dpi (área imprimible)
 const PRINT_MM = PAPER_MM === 80 ? 72 : 48; // área imprimible en mm
-const PAD = 12;
+const PAD = 13;
 const MAX = W - PAD * 2;
 
-// Cambia a true cuando el logo ya esté arreglado para que vuelva a salir en la comanda.
-const SHOW_LOGO = false;
-
 const LOGO_SRC = "/images/g1.webp";
-// 0–255: sube el número para que salga MÁS negro, bájalo para que salga más claro.
-const LOGO_THRESHOLD = 170;
-let logoPromise: Promise<HTMLImageElement | undefined> | null = null;
-
-/** Carga el logo una sola vez. Si falla o está desactivado, la comanda sale sin logo. */
-export function loadLogo() {
-  if (!SHOW_LOGO) return Promise.resolve(undefined);
-  logoPromise ??= new Promise((resolve) => {
+// https://tetsuburger.vercel.app/#menu · nivel Q, 6 px por módulo y margen de 4 módulos.
+const MENU_QR_SRC = "/images/qr-menu-tetsu.png";
+const MENU_QR_SIZE = 246;
+function loadMenuQR() {
+  return new Promise<HTMLImageElement | undefined>((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(undefined);
+    img.src = MENU_QR_SRC;
+  });
+}
+// g1 tiene el personaje blanco sobre naranja. Imprimir solo el personaje.
+const LOGO_THRESHOLD = 170;
+let logoPromise: Promise<HTMLImageElement | undefined> | null = null;
+
+export function loadLogo() {
+  logoPromise ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => {
+      logoPromise = null;
+      resolve(undefined);
+    };
     img.src = LOGO_SRC;
   });
   return logoPromise;
 }
 export function ticket(
   order: BoardOrder,
-  _mode: Mode,
+  mode: Mode,
   changes: string[],
   courier?: string,
   logo?: HTMLImageElement,
+  menuQR?: HTMLImageElement,
 ) {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas");
   const lines: TicketLine[] = [];
+  const client = mode === "Cliente";
 
   function add(
     text: string,
@@ -61,6 +70,11 @@ export function ticket(
     if (!ctx) return;
     ctx.font = "bold " + size + "px Arial";
     const rightW = opts.right ? ctx.measureText(opts.right).width + 12 : 0;
+    if (opts.right && rightW > MAX * 0.65) {
+      add(text, size);
+      add(opts.right, size, { center: true });
+      return;
+    }
     const max = MAX - rightW;
     const pieces: string[] = [];
     let line = "";
@@ -90,7 +104,7 @@ export function ticket(
       }),
     );
   }
-  for (const line of kitchenTicketLines(order, changes, courier)) {
+  for (const line of kitchenTicketLines(order, changes, courier, mode, Boolean(menuQR))) {
     add(line.text, line.size, line);
   }
 
@@ -101,7 +115,8 @@ export function ticket(
   const logoH = logo ? Math.round(logo.naturalHeight * scale) : 0;
   const logoSpace = logo ? logoH + 10 : 0;
 
-  const height = lines.reduce((n, l) => n + l.size + 9, 30) + logoSpace;
+  const qrSpace = client && menuQR ? MENU_QR_SIZE : 0;
+  const height = lines.reduce((n, l) => n + l.size + 9, 30) + logoSpace + qrSpace;
   if (height > 16000) throw new Error("Comanda demasiado larga");
   canvas.height = height;
   ctx.fillStyle = "white";
@@ -121,7 +136,7 @@ export function ticket(
       const d = img.data;
       for (let i = 0; i < d.length; i += 4) {
         const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        const v = lum < LOGO_THRESHOLD ? 0 : 255; // oscuro → negro, claro → blanco
+        const v = lum >= LOGO_THRESHOLD ? 0 : 255;
         d[i] = d[i + 1] = d[i + 2] = v;
         d[i + 3] = 255;
       }
@@ -152,11 +167,15 @@ export function ticket(
   }
   ctx.textAlign = "left";
 
+  if (client && menuQR) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(menuQR, (W - MENU_QR_SIZE) / 2, y, MENU_QR_SIZE, MENU_QR_SIZE);
+  }
   const raw = atob(canvas.toDataURL("image/png").split(",")[1]);
   if (!raw) throw new Error("PNG");
   return new File(
     [Uint8Array.from(raw, (c) => c.charCodeAt(0))],
-    "Comanda-" + (order.origin === "PRUEBA" ? order.id : order.order_number) + ".png",
+    (client ? "Pedido-cliente-" : "Comanda-") + (order.origin === "PRUEBA" ? order.id : order.order_number) + ".png",
     { type: "image/png" },
   );
 }
@@ -170,7 +189,7 @@ export function KitchenTicket({
   practiceChanges?: string[];
   courier?: string;
 }) {
-  const [preview, setPreview] = useState<{ image: File; url: string } | null>(
+  const [preview, setPreview] = useState<{ image: File; url: string; mode: "Comanda" | "Cliente" } | null>(
     null,
   );
   const [busy, setBusy] = useState(false);
@@ -197,7 +216,7 @@ export function KitchenTicket({
     finally { cloudLock.current=false; setCloudBusy(false); }
   }
   async function sendCloud(copyOf: string | null = null) {
-    if (!cloudAllowed || cloudLock.current) return;
+    if (!cloudAllowed || preview?.mode !== "Comanda" || cloudLock.current) return;
     if (copyOf && !window.confirm("Verifica el papel. Se solicitará una nueva copia de la comanda. ¿Continuar?")) return;
     cloudLock.current=true;
     setCloudBusy(true);
@@ -233,24 +252,28 @@ export function KitchenTicket({
     !order.items?.length
   )
     return null;
-  async function open() {
+  async function open(mode: "Comanda" | "Cliente") {
     setBusy(true);
     try {
+      // No descartar la idempotencia de una solicitud si se perdió su respuesta.
       setCloudJob(null);
-      requestRef.current=null;
-      const logo = await loadLogo();
+      const [logo, menuQR] = await Promise.all([
+        loadLogo(), mode === "Cliente" ? loadMenuQR() : undefined,
+      ]);
+      if (mode === "Cliente" && !menuQR) toast.warning("No se pudo cargar el QR. Se imprimirá la dirección web.");
+      if (!logo) toast.warning("No se pudo cargar el logo. Revisa la vista previa.");
       if (order.origin === "PRUEBA") {
-        const image = ticket(order, "Comanda", practiceChanges ?? [], courier, logo);
-        setPreview({ image, url: URL.createObjectURL(image) });
+        const image = ticket(order, mode, practiceChanges ?? [], courier, logo, menuQR);
+        setPreview({ image, url: URL.createObjectURL(image), mode });
         return;
       }
       const info = await getOrderConsumptionBreakdown(order.id);
       if (!info.items) throw Error();
       const image = ticket(
         order,
-        "Comanda",
+        mode,
         info.items
-          .filter((x) => x.overrideQty !== null)
+          .filter((x) => x.overrideQty !== null && (mode !== "Cliente" || x.overrideQty === 0))
           .map((x) =>
             x.overrideQty === 0
               ? "Sin " + x.name
@@ -258,9 +281,10 @@ export function KitchenTicket({
           ),
         courier,
         logo,
+        menuQR,
       );
-      setPreview({ image, url: URL.createObjectURL(image) });
-      if (cloudAllowed) void refreshPrint();
+      setPreview({ image, url: URL.createObjectURL(image), mode });
+      if (mode === "Comanda" && cloudAllowed) void refreshPrint();
     } catch {
       toast.error("No se pudo generar la comanda completa. Vuelve a intentar.");
     } finally {
@@ -285,7 +309,7 @@ export function KitchenTicket({
   }
   function print() {
     if (!preview) return;
-    if (cloudAllowed && cloudJob && !window.confirm("La impresión desde el navegador no se registra en Tetsu Print y puede duplicar la comanda. ¿Continuar?")) return;
+    if (preview.mode === "Comanda" && cloudAllowed && !window.confirm("La impresión desde el navegador no se registra en Tetsu Print y puede duplicar la comanda. ¿Continuar?")) return;
     const win = window.open("", "_blank");
     if (!win) return toast.error("Permite ventanas emergentes para imprimir.");
     const style = win.document.createElement("style");
@@ -305,10 +329,14 @@ export function KitchenTicket({
         type="button"
         className="flex-1"
         disabled={busy}
-        onClick={() => void open()}
+        onClick={() => void open("Comanda")}
       >
         <Printer className="size-4" />
         {busy ? "…" : "Comanda"}
+      </Button>
+      <Button type="button" variant="outline" className="flex-1" disabled={busy}
+        onClick={() => void open("Cliente")} aria-label="Comanda para el cliente">
+        Copia cliente
       </Button>
       <dialog
         ref={dialog}
@@ -317,7 +345,7 @@ export function KitchenTicket({
         onClose={() => setPreview(null)}
       >
         <div className="sticky top-0 flex flex-wrap gap-2 bg-background p-2">
-          {cloudAllowed && (
+          {cloudAllowed && preview?.mode === "Comanda" && (
             <div className="w-full rounded-lg border p-2 space-y-2">
               <p className="text-xs font-medium" aria-live="polite">
                 Tetsu Print: {cloudBusy ? "Consultando…" : cloudJob ? labels[cloudJob.status] : "Sin trabajo registrado"}
