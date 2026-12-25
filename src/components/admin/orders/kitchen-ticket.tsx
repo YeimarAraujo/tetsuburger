@@ -1,13 +1,14 @@
 "use client";
 
-import { Printer } from "lucide-react";
+import { Printer, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { kitchenTicketLines, type TicketLine, type TicketMode } from "@/features/orders/kitchen-ticket-lines";
+import { customerTicketLines, kitchenTicketLines, type TicketLine, type TicketMode } from "@/features/orders/kitchen-ticket-lines";
 import type { BoardOrder } from "./orders-board";
 
 import { useState, useEffect, useRef } from "react";
 import { enqueueKitchenPrint, kitchenPrintStatus } from "@/features/orders/print-actions";
+import { LocalPracticePrint } from "./local-practice-print";
 import { getOrderConsumptionBreakdown } from "@/features/orders/consumption-actions";
 
 type Mode = TicketMode;
@@ -22,7 +23,7 @@ const MAX = W - PAD * 2;
 const LOGO_SRC = "/images/g1.webp";
 // https://tetsuburger.vercel.app/#menu · nivel Q, 6 px por módulo y margen de 4 módulos.
 const MENU_QR_SRC = "/images/qr-menu-tetsu.png";
-const MENU_QR_SIZE = 246;
+const MENU_QR_SIZE = 287;
 function loadMenuQR() {
   return new Promise<HTMLImageElement | undefined>((resolve) => {
     const img = new Image();
@@ -104,13 +105,13 @@ export function ticket(
       }),
     );
   }
-  for (const line of kitchenTicketLines(order, changes, courier, mode, Boolean(menuQR))) {
+  for (const line of (client ? customerTicketLines(order, changes, courier, Boolean(menuQR)) : kitchenTicketLines(order, changes, courier, mode))) {
     add(line.text, line.size, line);
   }
 
   /* ── Dibujo ── */
   // Logo arriba, centrado (máx. 160 × 150 px, proporción original).
-  const scale = logo ? Math.min(160 / logo.naturalWidth, 150 / logo.naturalHeight) : 0;
+  const scale = logo ? Math.min((client ? 152 : 160) / logo.naturalWidth, (client ? 140 : 150) / logo.naturalHeight) : 0;
   const logoW = logo ? Math.round(logo.naturalWidth * scale) : 0;
   const logoH = logo ? Math.round(logo.naturalHeight * scale) : 0;
   const logoSpace = logo ? logoH + 10 : 0;
@@ -169,7 +170,7 @@ export function ticket(
 
   if (client && menuQR) {
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(menuQR, (W - MENU_QR_SIZE) / 2, y, MENU_QR_SIZE, MENU_QR_SIZE);
+    ctx.drawImage(menuQR, Math.floor((W - MENU_QR_SIZE) / 2), y, MENU_QR_SIZE, MENU_QR_SIZE);
   }
   const raw = atob(canvas.toDataURL("image/png").split(",")[1]);
   if (!raw) throw new Error("PNG");
@@ -180,13 +181,87 @@ export function ticket(
   );
 }
 
+const labels: Record<string,string> = {
+    queued: "En cola", dispatching: "Enviando a impresora", sent: "Enviada · verificar papel",
+    confirmed: "Impresión confirmada", failed: "No enviada", unknown: "Resultado incierto · verificar papel",
+    cancelled: "Cancelada",
+};
+
+type PrintJob = { id: string; status: string };
+
+export function TicketPreviewControls({
+  mode, order, practiceJobId, cloudAllowed, cloudBusy, cloudJob,
+  onSend, onRefresh, onShare, onBrowserPrint, onClose,
+}: {
+  mode: "Comanda" | "Cliente";
+  order: BoardOrder;
+  practiceJobId?: string;
+  cloudAllowed: boolean;
+  cloudBusy: boolean;
+  cloudJob: PrintJob | null;
+  onSend: (copyOf?: string) => void;
+  onRefresh: () => void;
+  onShare: () => void;
+  onBrowserPrint: () => void;
+  onClose: () => void;
+}) {
+  const shareButton = <Button size="sm" type="button" variant="outline" className="flex-1" onClick={onShare}>Compartir PNG</Button>;
+  return (
+    <div className="sticky top-0 z-10 space-y-2 border-b bg-background p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">{mode === "Cliente" ? "Copia cliente" : "Comanda interna"}</p>
+        <Button size="icon" type="button" variant="ghost" aria-label="Cerrar vista previa" title="Cerrar" onClick={onClose}>
+          <X className="size-5" aria-hidden="true" />
+        </Button>
+      </div>
+      {mode === "Cliente" && process.env.NODE_ENV === "development" ? (
+        <LocalPracticePrint order={order} jobId={practiceJobId}>{shareButton}</LocalPracticePrint>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {mode === "Cliente" ? (
+              <Button size="sm" type="button" className="flex-1" disabled={!cloudAllowed || cloudBusy}
+                onClick={() => cloudJob ? onRefresh() : onSend()}>
+                {cloudBusy ? "Consultando…" : cloudJob ? "Consultar estado" : "Imprimir"}
+              </Button>
+            ) : (
+              <Button size="sm" type="button" className="flex-1" onClick={onBrowserPrint}>Imprimir desde navegador</Button>
+            )}
+            {shareButton}
+          </div>
+          {mode === "Cliente" && (
+            cloudAllowed ? (
+              <>
+                <p className="text-xs text-muted-foreground" role="status">
+                  Tetsu Print · {cloudBusy ? "Consultando…" : cloudJob ? labels[cloudJob.status] ?? "Estado desconocido" : "Sin trabajo registrado"}
+                </p>
+                {cloudJob && !["queued","dispatching"].includes(cloudJob.status) && (
+                  <Button size="sm" type="button" variant="outline" disabled={cloudBusy} onClick={() => onSend(cloudJob.id)}>
+                    Reimprimir copia
+                  </Button>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {order.origin === "PRUEBA" ? "Ensayo físico disponible desde la web local." : "Impresión disponible al confirmar el pedido."}
+              </p>
+            )
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function KitchenTicket({
   order,
   practiceChanges,
+  practiceJobId,
   courier,
 }: {
   order: BoardOrder;
   practiceChanges?: string[];
+  practiceJobId?: string;
   courier?: string;
 }) {
   const [preview, setPreview] = useState<{ image: File; url: string; mode: "Comanda" | "Cliente" } | null>(
@@ -198,12 +273,7 @@ export function KitchenTicket({
   const [cloudBusy, setCloudBusy] = useState(false);
   const cloudLock = useRef(false);
   const requestRef = useRef<{copyOf: string | null; id: string} | null>(null);
-  const cloudAllowed = order.origin !== "PRUEBA" && order.status !== "PENDIENTE";
-  const labels: Record<string,string> = {
-    queued: "En cola", dispatching: "Enviando a impresora", sent: "Enviada · verificar papel",
-    confirmed: "Impresión confirmada", failed: "No enviada", unknown: "Resultado incierto · verificar papel",
-    cancelled: "Cancelada",
-  };
+  const cloudAllowed = process.env.NODE_ENV !== "development" && order.origin !== "PRUEBA" && order.status !== "PENDIENTE";
   async function refreshPrint() {
     if (!cloudAllowed || cloudLock.current) return;
     cloudLock.current=true;
@@ -216,8 +286,8 @@ export function KitchenTicket({
     finally { cloudLock.current=false; setCloudBusy(false); }
   }
   async function sendCloud(copyOf: string | null = null) {
-    if (!cloudAllowed || preview?.mode !== "Comanda" || cloudLock.current) return;
-    if (copyOf && !window.confirm("Verifica el papel. Se solicitará una nueva copia de la comanda. ¿Continuar?")) return;
+    if (!cloudAllowed || preview?.mode !== "Cliente" || cloudLock.current) return;
+    if (copyOf && !window.confirm("Verifica el papel. Se solicitará otra copia del cliente. ¿Continuar?")) return;
     cloudLock.current=true;
     setCloudBusy(true);
     try {
@@ -284,7 +354,7 @@ export function KitchenTicket({
         menuQR,
       );
       setPreview({ image, url: URL.createObjectURL(image), mode });
-      if (mode === "Comanda" && cloudAllowed) void refreshPrint();
+      if (mode === "Cliente" && cloudAllowed) void refreshPrint();
     } catch {
       toast.error("No se pudo generar la comanda completa. Vuelve a intentar.");
     } finally {
@@ -309,7 +379,7 @@ export function KitchenTicket({
   }
   function print() {
     if (!preview) return;
-    if (preview.mode === "Comanda" && cloudAllowed && !window.confirm("La impresión desde el navegador no se registra en Tetsu Print y puede duplicar la comanda. ¿Continuar?")) return;
+    if (preview.mode === "Cliente" && cloudAllowed && !window.confirm("La impresión desde el navegador no se registra en Tetsu Print y puede duplicar la copia del cliente. ¿Continuar?")) return;
     const win = window.open("", "_blank");
     if (!win) return toast.error("Permite ventanas emergentes para imprimir.");
     const style = win.document.createElement("style");
@@ -325,18 +395,14 @@ export function KitchenTicket({
   }
   return (
     <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
-      <Button
-        type="button"
-        className="flex-1"
-        disabled={busy}
-        onClick={() => void open("Comanda")}
-      >
+      <Button type="button" className="flex-1" disabled={busy}
+        onClick={() => void open("Cliente")} aria-label="Comanda para el cliente">
         <Printer className="size-4" />
-        {busy ? "…" : "Comanda"}
+        {busy ? "…" : "Copia cliente"}
       </Button>
       <Button type="button" variant="outline" className="flex-1" disabled={busy}
-        onClick={() => void open("Cliente")} aria-label="Comanda para el cliente">
-        Copia cliente
+        onClick={() => void open("Comanda")}>
+        Comanda interna
       </Button>
       <dialog
         ref={dialog}
@@ -344,42 +410,13 @@ export function KitchenTicket({
         className="m-auto max-h-[85dvh] w-96 max-w-[96vw] rounded-2xl backdrop:bg-black/50"
         onClose={() => setPreview(null)}
       >
-        <div className="sticky top-0 flex flex-wrap gap-2 bg-background p-2">
-          {cloudAllowed && preview?.mode === "Comanda" && (
-            <div className="w-full rounded-lg border p-2 space-y-2">
-              <p className="text-xs font-medium" aria-live="polite">
-                Tetsu Print: {cloudBusy ? "Consultando…" : cloudJob ? labels[cloudJob.status] : "Sin trabajo registrado"}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" type="button" disabled={cloudBusy} onClick={() => void sendCloud()}>
-                  Enviar a Tetsu Print
-                </Button>
-                <Button size="sm" type="button" variant="outline" disabled={cloudBusy} onClick={() => void refreshPrint()}>
-                  Actualizar
-                </Button>
-                {cloudJob && !["queued","dispatching"].includes(cloudJob.status) && (
-                  <Button size="sm" type="button" variant="outline" disabled={cloudBusy} onClick={() => void sendCloud(cloudJob.id)}>
-                    Reimprimir copia
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-          <Button size="sm" type="button" variant="outline" onClick={print}>
-            Imprimir desde navegador
-          </Button>
-          <Button size="sm" type="button" onClick={share}>
-            Compartir PNG
-          </Button>
-          <Button
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={() => dialog.current?.close()}
-          >
-            Cerrar
-          </Button>
-        </div>
+        {preview && (
+          <TicketPreviewControls mode={preview.mode} order={order} practiceJobId={practiceJobId}
+            cloudAllowed={cloudAllowed} cloudBusy={cloudBusy} cloudJob={cloudJob}
+            onSend={(copyOf) => void sendCloud(copyOf)} onRefresh={() => void refreshPrint()}
+            onShare={() => void share()} onBrowserPrint={print}
+            onClose={() => dialog.current?.close()} />
+        )}
         {preview && (
           // eslint-disable-next-line @next/next/no-img-element
           <img className="w-full" src={preview.url} alt={preview.image.name} />

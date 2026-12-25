@@ -1,13 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { kitchenTicketLines } from "../../../features/orders/kitchen-ticket-lines";
+import { customerTicketLines } from "../../../features/orders/kitchen-ticket-lines";
 import type { BoardOrder } from "@/components/admin/orders/orders-board";
 
 export const runtime = "nodejs";
 const LIMIT = 2048;
 const message = z.discriminatedUnion("action", [
-  z.object({action: z.literal("claim")}).strict(),
+  z.object({action: z.literal("claim"), protocol: z.literal(2)}).strict(),
   z.object({action: z.literal("report"), id: z.string().uuid(), token: z.string().uuid(),
     status: z.enum(["sent","confirmed","failed","unknown","cancelled"])}).strict(),
 ]);
@@ -41,6 +41,8 @@ async function readBounded(request: Request) {
 }
 
 export async function POST(request: Request) {
+  // Never consume the real queue through localhost or a preview deployment.
+  if (process.env.NODE_ENV === "development" || process.env.VERCEL_ENV === "preview") return response({error:"Cola real no disponible en ensayo"},404);
   if (!authorized(request)) return response({error:"No autorizado"},401);
   let input: z.infer<typeof message>;
   try { input = message.parse(await readBounded(request)); }
@@ -57,12 +59,12 @@ export async function POST(request: Request) {
     if (!data) return response({job:null});
     try {
       const order=data.order as BoardOrder;
-      if (!Array.isArray(order.items) || !order.items.length) throw Error();
-      const lines=kitchenTicketLines(order,data.changes,data.courier ?? undefined);
+      if (order.origin === "PRUEBA" || !Array.isArray(order.items) || !order.items.length) throw Error();
+      const lines=customerTicketLines(order,data.changes,data.courier ?? undefined);
       if (data.kind==="copy" || ["ENTREGADO","EN_CAMINO"].includes(order.status)) lines.unshift({text:"COPIA · VERIFICAR",size:24,center:true,invert:true});
       // No se envían filas de base de datos, identificadores del cliente ni imágenes.
       if (lines.length>350 || JSON.stringify(lines).length>48000) throw Error();
-      return response({job:{id:data.id,token:data.token,number:String(order.order_number),lines}});
+      return response({job:{id:data.id,token:data.token,number:String(order.order_number),format:"customer-v2",lines}});
     } catch {
       await admin.rpc("print_report",{p_job:data.id,p_dispatch:data.token,p_status:"failed"});
       return response({error:"Comanda no procesable"},422);

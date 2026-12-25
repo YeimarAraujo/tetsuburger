@@ -86,7 +86,7 @@ export function kitchenTicketLines(
     add(order.customer_name, 24);
     const phone = order.customer_phone?.replace(/\D/g, "");
     if (!client) add(order.customer_phone || "Sin teléfono", 21);
-    else if (phone?.length >= 7) add("Tel. •••• " + phone.slice(-4), 21);
+    else if (phone) add("Tel: " + phone, 21);
     if (isDelivery) {
       const [address, neighborhood] = (order.customer_address ?? "").split(/,\s*barrio\s*:\s*/i);
       add(address.trim() || "Dirección por confirmar", 22);
@@ -165,4 +165,9 @@ export function kitchenTicketLines(
   } else add("Comanda interna · No es factura", 18, { center: true });
 
   return lines;
+}
+
+/** El ticket único del cliente no expone cantidades internas de insumos. */
+export function customerTicketLines(order: BoardOrder, changes: string[], courier?: string, hasMenuQR = true) {
+  return kitchenTicketLines(order, changes.filter(x => x.startsWith("Sin ")), courier, "Cliente", hasMenuQR);
 }
