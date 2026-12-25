@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calcularDomicilio, resolverDomicilio } from "./comunas";
 
 describe("Domicilios de Valledupar", () => {
-  it.each([7000, 6000, 6000, 7000, 7000, 7000].map((fee, i) => [i + 1, fee]))(
+  it.each([7000, 6000, 6000, 6000, 7000, 7000].map((fee, i) => [i + 1, fee]))(
     "comuna %i cobra %i COP",
     (numero, fee) => {
       expect(resolverDomicilio(true, false, calcularDomicilio(numero)))

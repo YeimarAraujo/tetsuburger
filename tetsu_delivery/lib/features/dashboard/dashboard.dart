@@ -476,6 +476,7 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
     );
   }
 
+  final inboxKey = GlobalKey();
   Widget _turn(DashboardData data) {
     final active =
         data.assigned.where((o) => o.id == selected).firstOrNull ?? data.active;
@@ -495,122 +496,161 @@ class _DriverDashboardState extends ConsumerState<DriverDashboard>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(18),
         children: [
-          if (active != null)
-            _active(active)
-          else
-            ListenableBuilder(
-              listenable: gps,
-              builder: (_, child) => _preview(null),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const CircleAvatar(
+              backgroundColor: _warmSurface,
+              child: Icon(Icons.person_outline, color: _tangerine),
             ),
-          Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: DefaultTextStyle(
-                style: const TextStyle(color: _ink, fontSize: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      !data.driver.dispatchEnabled
-                          ? 'DESPACHO PAUSADO'
-                          : data.driver.available
-                          ? '●  DISPONIBLE'
-                          : 'FUERA DE TURNO',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color:
-                            data.driver.available && data.driver.dispatchEnabled
-                            ? const Color(0xff127348)
-                            : _secondaryInk,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Hola, ${data.driver.name}',
-                      style: const TextStyle(
-                        fontSize: 23,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _Metrics(data),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        data.driver.available
-                            ? 'Disponible para pedidos'
-                            : 'Fuera de turno',
-                        style: const TextStyle(color: _ink),
-                      ),
-                      subtitle: data.driver.tracking && AppConfig.gpsEnabled
-                          ? const Text(
-                              'En turno compartes GPS incluso al salir de la app.',
-                              style: TextStyle(
-                                color: _secondaryInk,
-                                fontSize: 12,
-                              ),
-                            )
-                          : null,
-                      value: data.driver.available,
-                      onChanged:
-                          busy ||
-                              (!data.driver.dispatchEnabled &&
-                                  !data.driver.available)
-                          ? null
-                          : (available) => action(() async {
-                              await api.call(
-                                'PATCH',
-                                'availability',
-                                body: {'available': available},
-                              );
-                              if (!available) await gps.stop();
-                            }),
-                    ),
-                  ],
-                ),
+            title: Text(
+              data.driver.name,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            subtitle: Text(
+              connected ? 'En vivo' : 'Sincronización periódica',
+              style: const TextStyle(fontSize: 11),
+            ),
+            trailing: Text(
+              !data.driver.dispatchEnabled
+                  ? 'Pausado'
+                  : data.driver.available
+                  ? '● Disponible'
+                  : 'Fuera de turno',
+              style: TextStyle(
+                fontSize: 11,
+                color: data.driver.available && data.driver.dispatchEnabled
+                    ? Colors.teal
+                    : _secondaryInk,
               ),
             ),
           ),
+          Card.outlined(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Column(
+                children: [
+                  if (data.driver.available &&
+                      data.driver.tracking &&
+                      AppConfig.gpsEnabled)
+                    ListenableBuilder(
+                      listenable: gps,
+                      builder: (context, _) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        onTap: Geolocator.openAppSettings,
+                        leading: Icon(
+                          Icons.gps_fixed,
+                          color: gps.lastSent == null
+                              ? Colors.deepOrange
+                              : Colors.teal,
+                        ),
+                        title: const Text('Ubicación'),
+                        subtitle: Text(gps.status),
+                        trailing: gps.sharing || gps.starting
+                            ? null
+                            : Wrap(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Reintentar GPS',
+                                    onPressed: () => gps.start(active),
+                                    icon: const Icon(Icons.refresh),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Permisos',
+                                    onPressed: Geolocator.openAppSettings,
+                                    icon: const Icon(Icons.settings_outlined),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    )
+                  else
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.gps_fixed),
+                      title: const Text('Ubicación'),
+                      subtitle: Text(
+                        data.driver.available
+                            ? 'Seguimiento pausado'
+                            : 'GPS detenido',
+                      ),
+                      onTap: Geolocator.openAppSettings,
+                      trailing: const Icon(Icons.chevron_right),
+                    ),
+                  const Divider(height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.notifications_none),
+                    title: Text(push.isIOS ? 'Avisos locales' : 'Avisos'),
+                    subtitle: Text(
+                      pushReady ? 'Activados' : 'Revisar permisos',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => enablePush(ask: true),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: const Text('Tu bandeja'),
+                    subtitle: Text(
+                      '${data.assigned.length} asignados · ${data.offers.length} disponibles · ${data.assigned.where((o) => !o.accepted).length} por aceptar',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      final target = inboxKey.currentContext;
+                      if (target != null) {
+                        Scrollable.ensureVisible(
+                          target,
+                          duration: const Duration(milliseconds: 250),
+                        );
+                      }
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      data.driver.available
+                          ? 'Disponible para pedidos'
+                          : 'Fuera de turno',
+                      style: const TextStyle(color: _ink),
+                    ),
+                    subtitle: data.driver.tracking && AppConfig.gpsEnabled
+                        ? const Text(
+                            'En turno compartes GPS incluso al salir de la app.',
+                            style: TextStyle(
+                              color: _secondaryInk,
+                              fontSize: 12,
+                            ),
+                          )
+                        : null,
+                    value: data.driver.available,
+                    onChanged:
+                        busy ||
+                            (!data.driver.dispatchEnabled &&
+                                !data.driver.available)
+                        ? null
+                        : (available) => action(() async {
+                            await api.call(
+                              'PATCH',
+                              'availability',
+                              body: {'available': available},
+                            );
+                            if (!available) await gps.stop();
+                          }),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(key: inboxKey, height: 8),
+          if (active != null) _active(active),
           const SizedBox(height: 16),
           if (!data.driver.dispatchEnabled)
             const _Banner('El despacho está desactivado por administración.'),
           if (pending != null)
             const _Banner('Entrega pendiente de sincronización.'),
-          Text(connected ? '● En vivo' : 'Sincronización periódica'),
-          if (data.driver.available &&
-              data.driver.tracking &&
-              AppConfig.gpsEnabled)
-            ListenableBuilder(
-              listenable: gps,
-              builder: (context, _) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                leading: Icon(
-                  Icons.gps_fixed,
-                  color: gps.lastSent == null ? Colors.deepOrange : Colors.teal,
-                ),
-                title: Text(gps.status),
-                trailing: gps.sharing || gps.starting
-                    ? null
-                    : Wrap(
-                        children: [
-                          IconButton(
-                            tooltip: 'Reintentar GPS',
-                            onPressed: () => gps.start(active),
-                            icon: const Icon(Icons.refresh),
-                          ),
-                          IconButton(
-                            tooltip: 'Permisos',
-                            onPressed: Geolocator.openAppSettings,
-                            icon: const Icon(Icons.settings_outlined),
-                          ),
-                        ],
-                      ),
-              ),
-            ),
+
           if (deliveries.length > 1)
             DropdownButton<String>(
               isExpanded: true,

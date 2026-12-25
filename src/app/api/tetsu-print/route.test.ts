@@ -1,0 +1,67 @@
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "./route";
+
+const {rpc, admin} = vi.hoisted(() => ({rpc:vi.fn(),admin:vi.fn()}));
+vi.mock("@/lib/supabase/admin",()=>({createAdminClient:admin}));
+const secret="a".repeat(64), guid="11111111-1111-4111-8111-111111111111";
+const token="22222222-2222-4222-8222-222222222222";
+function req(body: unknown, key=secret, type="application/json") {
+  return new Request("https://test.invalid/api/tetsu-print",{
+    method:"POST",body:JSON.stringify(body),headers:{authorization:"Bearer "+key,"content-type":type},
+  });
+}
+beforeEach(()=>{
+  vi.stubEnv("TETSU_PRINT_TOKEN_SHA256",createHash("sha256").update(secret).digest("hex"));
+  admin.mockReset().mockReturnValue({rpc});
+  rpc.mockReset().mockResolvedValue({data:null,error:null});
+});
+afterEach(()=>vi.unstubAllEnvs());
+describe("API agente Tetsu Print",()=>{
+  it("rechaza credenciales incorrectas antes de tocar Supabase",async()=>{
+    expect((await POST(req({action:"claim"},"b".repeat(64)))).status).toBe(401);
+    expect(admin).not.toHaveBeenCalled();
+  });
+  it("falla cerrado si la variable no existe",async()=>{
+    vi.stubEnv("TETSU_PRINT_TOKEN_SHA256","");
+    expect((await POST(req({action:"claim"}))).status).toBe(401);
+    expect(admin).not.toHaveBeenCalled();
+  });
+  it("rechaza JSON grande, campo arbitrario y tipo incorrecto",async()=>{
+    expect((await POST(req({action:"claim",orderId:guid}))).status).toBe(400);
+    expect((await POST(req({action:"claim",text:"a".repeat(3000)}))).status).toBe(400);
+    expect((await POST(req({action:"claim"},secret,"text/plain"))).status).toBe(400);
+    expect(admin).not.toHaveBeenCalled();
+  });
+  it("reclama sin permitir elegir un pedido y no cachea",async()=>{
+    const result=await POST(req({action:"claim"}));
+    expect(await result.json()).toEqual({job:null});
+    expect(result.headers.get("cache-control")).toContain("no-store");
+    expect(rpc).toHaveBeenCalledWith("print_claim");
+  });
+  it("no devuelve la fila original del pedido ni metadatos internos",async()=>{
+    rpc.mockResolvedValueOnce({error:null,data:{id:guid,token,kind:"copy",changes:["Sin tomate"],order:{
+      id:guid,order_number:1,origin:"WEB",status:"CONFIRMADO",delivery_type:"RECOGIDA",
+      payment_method:"EFECTIVO",total:18000,subtotal:18000,delivery_fee:0,created_at:"2026-12-24T19:00:00Z",
+      customer_name:"Cliente",customer_phone:"3000000000", notes:"", internal_secret:"no mostrar",
+      items:[{id:guid,product_name:"Hamburguesa",quantity:1,unit_price:18000,order_item_addons:[]}],
+    }}});
+    const r=await POST(req({action:"claim"}));expect(r.status).toBe(200);
+    const data=await r.json();
+    expect(Object.keys(data.job).sort()).toEqual(["id","lines","number","token"]);
+    expect(JSON.stringify(data)).not.toContain("internal_secret");
+    expect(data.job.lines[0].text).toContain("COPIA");
+    expect(JSON.stringify(data)).toContain("Sin tomate");
+  });
+  it("marca fallido un pedido sin productos antes del envío",async()=>{
+    rpc.mockResolvedValueOnce({error:null,data:{id:guid,token,order:{items:[]}}});
+    expect((await POST(req({action:"claim"}))).status).toBe(422);
+    expect(rpc).toHaveBeenLastCalledWith("print_report",{p_job:guid,p_dispatch:token,p_status:"failed"});
+  });
+  it("valida estados y token de despacho",async()=>{
+    expect((await POST(req({action:"report",id:guid,token,status:"queued"}))).status).toBe(400);
+    rpc.mockResolvedValueOnce({data:false,error:null});
+    expect((await POST(req({action:"report",id:guid,token,status:"sent"}))).status).toBe(409);
+    expect(rpc).toHaveBeenLastCalledWith("print_report",{p_job:guid,p_dispatch:token,p_status:"sent"});
+  });
+});

@@ -5,62 +5,6 @@ const _ink = Color(0xff171411);
 const _secondaryInk = Color(0xff615b56);
 const _warmSurface = Color(0xfffff4ed);
 
-class _Metrics extends StatelessWidget {
-  const _Metrics(this.data);
-  final DashboardData data;
-  @override
-  Widget build(BuildContext context) {
-    final counts = {
-      'Asignados': data.assigned.length,
-      'Por aceptar': data.assigned.where((d) => !d.accepted).length,
-      'Disponibles': data.offers.length,
-    };
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns =
-            constraints.maxWidth >= 270 &&
-                MediaQuery.textScalerOf(context).scale(12) <= 14
-            ? 3
-            : constraints.maxWidth >= 190
-            ? 2
-            : 1;
-        return Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final e in counts.entries)
-              Container(
-                width: (constraints.maxWidth - 6 * (columns - 1)) / columns,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: _warmSurface,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      e.value.toString(),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        color: _tangerine,
-                        fontSize: 16,
-                      ),
-                    ),
-                    Text(
-                      e.key,
-                      style: const TextStyle(fontSize: 12, color: _ink),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
 class ChangeCard extends StatefulWidget {
   const ChangeCard(this.due, {super.key});
   final num due;
