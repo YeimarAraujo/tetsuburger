@@ -13,6 +13,11 @@ async function printOperator() {
   return !error && (role === "ADMIN" || role === "OPERADOR") ? user.id : null;
 }
 
+function productionOnly() {
+  return process.env.NODE_ENV !== "development" &&
+    (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === "production");
+}
+
 const uuid = z.string().uuid();
 const inputSchema = z.object({
   orderId: uuid, requestId: uuid, copyOf: uuid.nullable(),
@@ -20,6 +25,7 @@ const inputSchema = z.object({
 const resultSchema = z.object({id: uuid, status: z.enum(["queued","dispatching","sent","confirmed","failed","unknown","cancelled"])});
 
 export async function enqueueKitchenPrint(input: unknown) {
+  if (!productionOnly()) return {error: "La cola real está deshabilitada en este entorno. Usa el ensayo local."};
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return {error: "Solicitud inválida."};
   const actor = await printOperator();
@@ -42,6 +48,7 @@ export async function enqueueKitchenPrint(input: unknown) {
 }
 
 export async function kitchenPrintStatus(orderId: unknown) {
+  if (!productionOnly()) return {error: "La cola real está deshabilitada en este entorno."};
   const id = uuid.safeParse(orderId);
   if (!id.success) return {error: "Pedido inválido."};
   if (!await printOperator()) return {error: "No autorizado."};

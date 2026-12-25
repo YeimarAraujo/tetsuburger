@@ -386,6 +386,7 @@ export function LabPanel({
                               j.driver ? v.drivers[j.driver]?.name : undefined
                             }
                             practiceChanges={[]}
+                            practiceJobId={!guest ? j.id : undefined}
                           />
                         )}
                       </>

@@ -3,10 +3,10 @@ import { runInNewContext } from "node:vm";
 import { it, expect, vi } from "vitest";
 import {createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import {KitchenTicket,ticket} from "../../components/admin/orders/kitchen-ticket";
+import {KitchenTicket,TicketPreviewControls,ticket} from "../../components/admin/orders/kitchen-ticket";
 import type {BoardOrder} from "@/components/admin/orders/orders-board";
 
-vi.mock("@/components/ui/button",()=>({Button:({children}:{children:React.ReactNode})=>children}));
+vi.mock("@/components/ui/button",()=>({Button:({children,disabled,"aria-label":label}:{children:React.ReactNode;disabled?:boolean;"aria-label"?:string})=>createElement("button",{disabled,"aria-label":label},children)}));
 vi.mock("@/lib/order-edit",()=>import("../../lib/order-edit"));
 vi.mock("@/lib/payments",()=>import("../../lib/payments"));
 vi.mock("@/lib/addons",()=>import("../../lib/addons"));
@@ -37,13 +37,14 @@ it("identifica la copia informativa y evita instrucciones de recaudo",()=>{
     const qr={} as HTMLImageElement;
     const file=ticket(order,"Cliente",["Sin cebolla"],undefined,undefined,qr);
     expect(lines.slice(-2)).toEqual(["Escanea para ver el menú","tetsuburger.vercel.app"]);
-    expect(ctx.drawImage).toHaveBeenCalledWith(qr,69,expect.any(Number),246,246);
+    expect(ctx.drawImage).toHaveBeenCalledWith(qr,48,expect.any(Number),287,287);
     const content=lines.join(" ");
     expect(file.name).toBe("Pedido-cliente-12.png");
     expect(content).not.toContain("NO ES FACTURA DE VENTA");
     expect(content).not.toContain("COPIA DEL CLIENTE");
     for(const part of ["ni sustituye la factura de venta","615 y 616-1","1.6.1.4.11","4567","Sin cebolla","Efectivo","Transferencia","PROVISIONAL","Valor unitario"]) expect(content).toContain(part);
-    expect(content).not.toMatch(/3001234567|COBRAR |Comanda interna/);
+    expect(content).toContain("3001234567");
+    expect(content).not.toMatch(/••••|COBRAR |Comanda interna/);
     lines.length=0;
     ticket(order,"Comanda",[],undefined,undefined,qr);
     expect(ctx.drawImage).toHaveBeenCalledTimes(1);
@@ -153,6 +154,46 @@ it("la salida de la cola es Comanda interna por defecto y nunca una copia client
   expect(internal.map(l => l.text).join(" ")).toContain("3001234567");
   expect(internal.map(l => l.text).join(" ")).toContain("Comanda interna");
   expect(internal.map(l => l.text).join(" ")).not.toMatch(/COBRAR |Escanea para ver el menú/);
-  expect(client.map(l => l.text).join(" ")).not.toContain("3001234567");
+  expect(client.map(l => l.text).join(" ")).toContain("3001234567");
   expect(client.some(l => l.text === "Escanea para ver el menú")).toBe(true);
+});
+
+it("la copia única del cliente conserva ajustes visibles y oculta cantidades internas", async () => {
+  const { customerTicketLines } = await import("../orders/kitchen-ticket-lines");
+  const order={order_number:42,customer_name:"Ana",customer_phone:"3001234567",origin:"WEB",status:"CONFIRMADO",delivery_type:"RECOGIDA",created_at:"2026-12-24T12:00:00Z",payment_method:"EFECTIVO",items:[{product_name:"Combo",quantity:1,unit_price:20000}],total:20000,subtotal:20000} as unknown as BoardOrder;
+  const lines=customerTicketLines(order,["Sin cebolla","Carne · 300 g en total"]);
+  const text=lines.map(l=>l.text).join(" ");
+  expect(text).toContain("Sin cebolla");
+  expect(text).not.toContain("300 g");
+  expect(text).toContain("3001234567");
+  expect(text).not.toContain("••••");
+  expect(text).toContain("Escanea para ver el menú");
+});
+
+
+it.each(["development","production"] as const)("controles de copia cliente en %s",env=>{
+  vi.stubEnv("NODE_ENV",env);
+  try {
+    const order={origin:"WEB",status:"CONFIRMADO"} as BoardOrder;
+    const props={mode:"Cliente" as const,order,cloudAllowed:env==="production",cloudBusy:false,cloudJob:null,
+      onSend:vi.fn(),onRefresh:vi.fn(),onShare:vi.fn(),onBrowserPrint:vi.fn(),onClose:vi.fn()};
+    const html=renderToStaticMarkup(createElement(TicketPreviewControls,props));
+    expect(html).toContain(">Imprimir</button>");
+    expect(html).toContain(">Compartir PNG</button>");
+    expect(html).toContain('aria-label="Cerrar vista previa"');
+    expect(html).not.toContain("Imprimir desde navegador");
+    expect(html).not.toContain(">Cerrar</button>");
+    if(env==="development") expect(html).toContain("sin cola de producción");
+    else {
+      const queued=renderToStaticMarkup(createElement(TicketPreviewControls,{...props,cloudJob:{id:"job",status:"queued"}}));
+      expect(queued).toContain(">Consultar estado</button>");
+      expect(queued).not.toContain("Reimprimir copia");
+      const sent=renderToStaticMarkup(createElement(TicketPreviewControls,{...props,cloudJob:{id:"job",status:"sent"}}));
+      expect(sent).toContain("Reimprimir copia");
+      const pending=renderToStaticMarkup(createElement(TicketPreviewControls,{...props,cloudAllowed:false}));
+      expect(pending).toContain('<button disabled="">Imprimir</button>');
+    }
+    const internal=renderToStaticMarkup(createElement(TicketPreviewControls,{...props,mode:"Comanda"}));
+    expect(internal).toContain("Imprimir desde navegador");
+  }finally{vi.unstubAllEnvs();}
 });

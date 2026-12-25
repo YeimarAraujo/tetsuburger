@@ -9,6 +9,7 @@ const id="11111111-1111-4111-8111-111111111111",request="22222222-2222-4222-8222
 const payload={orderId:id,requestId:request,copyOf:null};
 beforeEach(()=>{
   vi.stubEnv("TETSU_PRINT_TOKEN_SHA256","a".repeat(64));
+  vi.stubEnv("VERCEL_ENV","");
   getUser.mockReset().mockResolvedValue({data:{user:{id}},error:null});
   profile.mockReset().mockResolvedValue({data:{roles:{name:"OPERADOR"}},error:null});
   admin.mockReset().mockReturnValue({rpc});
@@ -16,6 +17,15 @@ beforeEach(()=>{
 });
 afterEach(()=>vi.unstubAllEnvs());
 describe("Comandas desde el panel",()=>{
+  it("no escribe ni mantiene la cola real desde desarrollo o Preview",async()=>{
+    for (const env of ["development","preview"]) {
+      vi.stubEnv("NODE_ENV",env==="development"?"development":"production");
+      vi.stubEnv("VERCEL_ENV",env==="preview"?"preview":"");
+      expect((await enqueueKitchenPrint(payload)).error).toBeTruthy();
+      expect((await kitchenPrintStatus(id)).error).toBeTruthy();
+      expect(admin).not.toHaveBeenCalled();
+    }
+  });
   it("rechaza usuario sin sesión",async()=>{
     getUser.mockResolvedValue({data:{user:null},error:null});
     expect((await enqueueKitchenPrint(payload)).error).toBeTruthy();
