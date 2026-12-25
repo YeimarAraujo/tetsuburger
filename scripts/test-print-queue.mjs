@@ -1,0 +1,74 @@
+// Ejecuta una BD PostgreSQL efímera mediante PGlite. No conecta a producción.
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const db=new PGlite();
+await db.exec(`
+create role anon; create role authenticated; create role service_role bypassrls;
+create table public.couriers(id uuid primary key,name text);
+create table public.orders(id uuid primary key,status text not null,order_number bigint,customer_name text,courier_id uuid,courier_external boolean default false,delivery_external_provider text);
+create table public.order_items(id uuid primary key,order_id uuid references orders,product_name text);
+create table public.order_item_addons(id uuid primary key,order_item_id uuid references order_items,addon_name text);
+create table public.inventory_items(id uuid primary key,name text,unit text);
+create table public.order_consumption_overrides(order_id uuid,inventory_item_id uuid,quantity numeric);
+grant select on all tables in schema public to service_role; grant update on public.orders to service_role;
+`);
+await db.exec(readFileSync(process.argv[2] ?? "supabase/migrations/0068_kitchen_print_queue.sql","utf8"));
+let assertions=0;
+const q=async(s,p=[])=> (await db.query(s,p)).rows;
+const expect=async(s,p,fn)=>{const r=await q(s,p);assert.ok(fn(r),JSON.stringify(r));assertions++;};
+const ids=Array.from({length:5},(_,n)=>`00000000-0000-4000-8000-00000000000${n+1}`);
+const [a,b,c,d,e]=ids;const actor="10000000-0000-4000-8000-000000000001";
+const request="20000000-0000-4000-8000-000000000001";
+const request2="20000000-0000-4000-8000-000000000002";
+const request3="20000000-0000-4000-8000-000000000003";
+await q("insert into orders(id,status,order_number) values ($1,'CONFIRMADO',1)",[a]);
+await expect("select count(*)::int n from print_jobs",[],r=>r[0].n===0);
+await q("update print_settings set auto_enabled=true");
+for(const [i,id] of ids.entries())if(i>0)await q("insert into orders(id,status,order_number,customer_name) values ($1,'PENDIENTE',$2,'Test')",[id,i+1]);
+await q("insert into order_items values (gen_random_uuid(),$1,'Hamburguesa')",[b]);
+await q("update orders set status='CONFIRMADO' where id=$1",[b]);
+await q("update orders set status='CONFIRMADO' where id=$1",[b]);
+await expect("select count(*)::int n from print_jobs",[],r=>r[0].n===1);
+for(const role of ["anon","authenticated"]){
+  await db.exec("set role "+role);
+  for(const sql of ["select * from print_jobs","select print_claim()","select print_maintain()","update print_settings set auto_enabled=false"]){
+    await assert.rejects(db.query(sql),/permission denied/i);assertions++;
+  }
+  await db.exec("reset role");
+}
+await db.exec("set role service_role");
+const call=async(sql,args=[])=> (await q(sql,args))[0].r;
+const enqueue=(id,req,copy=false,expected=null)=>call("select print_enqueue($1,$2,$3,$4,$5) r",[id,req,actor,copy,expected]);
+let j=await enqueue(b,request);assert.equal(j.status,"queued");assertions++;
+let claim=await call("select print_claim() r");assert.equal(claim.id,j.id);assert.equal(claim.order.items[0].product_name,"Hamburguesa");assertions+=2;
+assert.equal(await call("select print_claim() r"),null);assertions++;
+const report=(id,token,status)=>call("select print_report($1,$2,$3) r",[id,token,status]);
+assert.equal(await report(claim.id,request,"sent"),false);assertions++;
+assert.equal(await report(claim.id,claim.token,"sent"),true);assertions++;
+assert.equal(await report(claim.id,claim.token,"sent"),true);assertions++;
+assert.equal(await report(claim.id,claim.token,"confirmed"),true);assertions++;
+assert.equal((await enqueue(b,request)).id,j.id);assertions++;
+const copy=await enqueue(b,request2,true,j.id);assert.notEqual(copy.id,j.id);assertions++;
+assert.equal((await enqueue(b,request2,true,j.id)).id,copy.id);assertions++;
+assert.equal((await enqueue(b,request3,true,j.id)).id,copy.id);assertions++;
+claim=await call("select print_claim() r");
+assert.equal(claim.kind,"copy");assertions++;
+await q("update print_jobs set updated_at=now()-interval '16 minutes' where id=$1",[claim.id]);
+assert.equal(await call("select print_claim() r"),null);assertions++;
+await expect("select status from print_jobs where id=$1",[claim.id],r=>r[0].status==="unknown");
+assert.equal(await report(claim.id,claim.token,"sent"),true);assertions++;
+assert.equal(await enqueue(c,request3),null);assertions++;
+await db.exec("reset role");
+await q("update orders set status='CONFIRMADO' where id=$1",[c]);
+await q("update orders set status='CANCELADO' where id=$1",[c]);
+await expect("select status from print_jobs where order_id=$1",[c],r=>r[0].status==="cancelled");
+await q("update orders set status='CONFIRMADO' where id=$1",[d]);
+await q("update orders set status='ENTREGADO' where id=$1",[d]);
+assert.equal(await call("select print_claim() r"),null);assertions++;
+await expect("select status from print_jobs where order_id=$1",[d],r=>r[0].status==="cancelled");
+await q("update print_jobs set updated_at=now()-interval '31 days' where status in ('sent','confirmed','cancelled')");
+await q("select print_maintain()");
+await expect("select count(*)::int n from print_jobs",[],r=>r[0].n===0);
+console.log("SQL: "+assertions+" comprobaciones aprobadas (PostgreSQL PGlite).");
+await db.close();
