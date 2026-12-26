@@ -72,6 +72,19 @@ describe("Ensayo físico aislado",()=>{
     expect(first.external_id).toMatch(/^practice:/);
     expect(first.lines.some((l:{text:string})=>l.text==="Cliente de prueba")).toBe(true);
   });
+  it("distingue el ensayo interno del cliente y preserva las advertencias",async()=>{
+    expect((await POST(request({...input,document:"internal"}))).status).toBe(200);
+    const first=JSON.parse(localFetch.mock.calls[1][1].body);
+    expect(first.external_id).toBe("practice-internal:"+input.jobId);
+    expect(first.format).toBe("internal-v3");
+    expect(first.lines[0].text).toBe("PRUEBA · NO PREPARAR");
+    expect(first.lines.at(-1).text).toBe("SOLO ENSAYO · NO COBRAR");
+    expect(first.lines.some((l:{text:string})=>l.text.includes("Comanda interna"))).toBe(true);
+    expect(first.lines.some((l:{text:string})=>l.text==="Escanea para ver el menú")).toBe(false);
+    expect((await POST(request({...input,document:"customer"}))).status).toBe(200);
+    expect(JSON.parse(localFetch.mock.calls[3][1].body).external_id).toBe("practice:"+input.jobId);
+    expect((await POST(request({...input,document:"unknown"}))).status).toBe(400);
+  });
   it("informa conflicto sin reenviar automáticamente",async()=>{
     localFetch.mockResolvedValueOnce(health()).mockResolvedValueOnce(new Response("{}",{status:409}));
     expect((await POST(request())).status).toBe(409);

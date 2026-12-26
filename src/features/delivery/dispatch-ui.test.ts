@@ -6,7 +6,11 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {KitchenTicket,TicketPreviewControls,ticket} from "../../components/admin/orders/kitchen-ticket";
 import type {BoardOrder} from "@/components/admin/orders/orders-board";
 
-vi.mock("@/components/ui/button",()=>({Button:({children,disabled,"aria-label":label}:{children:React.ReactNode;disabled?:boolean;"aria-label"?:string})=>createElement("button",{disabled,"aria-label":label},children)}));
+const { renderedActions } = vi.hoisted(() => ({ renderedActions: new Map<string, () => void>() }));
+vi.mock("@/components/ui/button",()=>({Button:({children,disabled,"aria-label":label,onClick}:{children:React.ReactNode;disabled?:boolean;"aria-label"?:string;onClick?:()=>void})=>{
+  if(typeof children==="string" && onClick && !disabled) renderedActions.set(children,onClick);
+  return createElement("button",{disabled,"aria-label":label},children);
+}}));
 vi.mock("@/lib/order-edit",()=>import("../../lib/order-edit"));
 vi.mock("@/lib/payments",()=>import("../../lib/payments"));
 vi.mock("@/lib/addons",()=>import("../../lib/addons"));
@@ -176,7 +180,7 @@ it.each(["development","production"] as const)("controles de copia cliente en %s
   try {
     const order={origin:"WEB",status:"CONFIRMADO"} as BoardOrder;
     const props={mode:"Cliente" as const,order,cloudAllowed:env==="production",cloudBusy:false,cloudJob:null,
-      onSend:vi.fn(),onRefresh:vi.fn(),onShare:vi.fn(),onBrowserPrint:vi.fn(),onClose:vi.fn()};
+      onSend:vi.fn(),onRefresh:vi.fn(),onShare:vi.fn(),onClose:vi.fn()};
     const html=renderToStaticMarkup(createElement(TicketPreviewControls,props));
     expect(html).toContain(">Imprimir</button>");
     expect(html).toContain(">Compartir PNG</button>");
@@ -194,6 +198,53 @@ it.each(["development","production"] as const)("controles de copia cliente en %s
       expect(pending).toContain('<button disabled="">Imprimir</button>');
     }
     const internal=renderToStaticMarkup(createElement(TicketPreviewControls,{...props,mode:"Comanda"}));
-    expect(internal).toContain("Imprimir desde navegador");
+    expect(internal).toContain(">Imprimir</button>");
+    expect(internal).toContain(">Compartir PNG</button>");
+    expect(internal).not.toContain("Imprimir desde navegador");
+    if(env==="production") {
+      const sent=renderToStaticMarkup(createElement(TicketPreviewControls,{...props,mode:"Comanda",cloudJob:{id:"job",status:"sent"}}));
+      expect(sent).toContain("Reimprimir comanda");
+    }
   }finally{vi.unstubAllEnvs();}
+});
+
+it("la comanda interna no dibuja logo ni QR, ni reserva espacio para ellos",()=>{
+  const lines:string[]=[];
+  const ctx={measureText:(s:string)=>({width:s.length*12}),fillRect:vi.fn(),fillText:(s:string)=>lines.push(s),drawImage:vi.fn()};
+  let canvas={width:0,height:0,getContext:()=>ctx,toDataURL:()=>"data:image/png;base64,AQ=="};
+  const createElement=vi.fn(()=>canvas);
+  vi.stubGlobal("document",{createElement});
+  try {
+    const order={order_number:12,customer_name:"Ana",origin:"WEB",status:"CONFIRMADO",delivery_type:"LOCAL",created_at:"2026-12-17T12:00:00Z",payment_method:"EFECTIVO",items:[{product_name:"Combo",quantity:1,unit_price:20000}],total:20000,subtotal:20000} as unknown as BoardOrder;
+    ticket(order,"Comanda",[]);
+    const height=canvas.height;
+    const firstLines=[...lines];
+    lines.length=0;
+    createElement.mockClear();
+    canvas={...canvas,height:0};
+    ticket(order,"Comanda",[],undefined,{naturalWidth:180,naturalHeight:180} as HTMLImageElement,{} as HTMLImageElement);
+    expect(canvas.height).toBe(height);
+    expect(lines).toEqual(firstLines);
+    expect(createElement).toHaveBeenCalledTimes(1);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+  }finally{vi.unstubAllGlobals()}
+});
+
+it("el botón Imprimir de comanda interna en admin llama al envío Tetsu Print",()=>{
+  vi.stubEnv("NODE_ENV","production");
+  renderedActions.clear();
+  try {
+    const onSend=vi.fn(), onRefresh=vi.fn(), onShare=vi.fn(), onClose=vi.fn();
+    const order={origin:"MANUAL",status:"CONFIRMADO"} as BoardOrder;
+    const props={mode:"Comanda" as const, order,cloudAllowed:true,cloudBusy:false,cloudJob:null,onSend,onRefresh,onShare,onClose};
+    const html=renderToStaticMarkup(createElement(TicketPreviewControls,props));
+    expect(html).not.toContain("Imprimir desde navegador");
+    expect(renderedActions.has("Imprimir")).toBe(true);
+    renderedActions.get("Imprimir")?.();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onRefresh).not.toHaveBeenCalled();
+    renderToStaticMarkup(createElement(TicketPreviewControls,{...props,cloudJob:{id:"internal-job",status:"sent"}}));
+    renderedActions.get("Reimprimir comanda")?.();
+    expect(onSend).toHaveBeenLastCalledWith("internal-job");
+  } finally {renderedActions.clear();vi.unstubAllEnvs()}
 });
