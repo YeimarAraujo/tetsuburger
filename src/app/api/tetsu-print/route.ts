@@ -1,13 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { customerTicketLines } from "../../../features/orders/kitchen-ticket-lines";
+import { customerTicketLines, kitchenTicketLines } from "../../../features/orders/kitchen-ticket-lines";
 import type { BoardOrder } from "@/components/admin/orders/orders-board";
 
 export const runtime = "nodejs";
 const LIMIT = 2048;
 const message = z.discriminatedUnion("action", [
-  z.object({action: z.literal("claim"), protocol: z.literal(2)}).strict(),
+  z.object({action: z.literal("claim"), protocol: z.union([z.literal(2), z.literal(3)])}).strict(),
   z.object({action: z.literal("report"), id: z.string().uuid(), token: z.string().uuid(),
     status: z.enum(["sent","confirmed","failed","unknown","cancelled"])}).strict(),
 ]);
@@ -54,17 +54,26 @@ export async function POST(request: Request) {
       if (error) return response({error:"Servicio no disponible"},503);
       return data===true ? response({ok:true}) : response({error:"Estado no aceptado"},409);
     }
-    const {data,error}=await admin.rpc("print_claim");
+    const {data,error}=input.protocol===3
+      ? await admin.rpc("print_claim_document",{p_allow_internal:true})
+      : await admin.rpc("print_claim");
     if (error) return response({error:"Servicio no disponible"},503);
     if (!data) return response({job:null});
     try {
       const order=data.order as BoardOrder;
       if (order.origin === "PRUEBA" || !Array.isArray(order.items) || !order.items.length) throw Error();
-      const lines=customerTicketLines(order,data.changes,data.courier ?? undefined);
+      // Versiones v2 solo reciben cliente. Una comanda nunca se convierte
+      // silenciosamente en recibo del cliente.
+      const document=data.document_type ?? "customer";
+      if (document!=="customer" && document!=="internal") throw Error();
+      if (document==="internal" && input.protocol!==3) throw Error();
+      const lines=document==="internal"
+        ? kitchenTicketLines(order,data.changes,data.courier ?? undefined,"Comanda")
+        : customerTicketLines(order,data.changes,data.courier ?? undefined);
       if (data.kind==="copy" || ["ENTREGADO","EN_CAMINO"].includes(order.status)) lines.unshift({text:"COPIA · VERIFICAR",size:24,center:true,invert:true});
       // No se envían filas de base de datos, identificadores del cliente ni imágenes.
       if (lines.length>350 || JSON.stringify(lines).length>48000) throw Error();
-      return response({job:{id:data.id,token:data.token,number:String(order.order_number),format:"customer-v2",lines}});
+      return response({job:{id:data.id,token:data.token,number:String(order.order_number),format:document==="internal" ? "internal-v3" : "customer-v2",lines}});
     } catch {
       await admin.rpc("print_report",{p_job:data.id,p_dispatch:data.token,p_status:"failed"});
       return response({error:"Comanda no procesable"},422);

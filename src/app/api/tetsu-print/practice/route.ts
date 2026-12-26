@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { practiceOrder } from "../../../../features/orders/training";
-import { customerTicketLines } from "../../../../features/orders/kitchen-ticket-lines";
+import { customerTicketLines, kitchenTicketLines } from "../../../../features/orders/kitchen-ticket-lines";
 
 export const runtime = "nodejs";
 const LOCAL = "http://127.0.0.1:47652";
@@ -12,6 +12,7 @@ const safeName = z.string().trim().min(1).max(100)
   .refine(s => !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(s));
 const inputSchema = z.object({
   jobId: z.uuid().optional(),
+  document: z.enum(["customer","internal"]).optional(),
   number: z.number().int().min(1).max(999999999),
   created: z.iso.datetime({ offset: true }),
   items: z.array(z.object({
@@ -91,7 +92,10 @@ export async function POST(request:Request) {
     if (!allow(user.id)) return answer({error:"Espera un minuto antes de consultar o encolar otra prueba."},429);
     const total=input.details?.total??Math.round(input.items.reduce((sum,i)=>sum+(i.gift?0:i.price*i.quantity),0)*100)/100;
     const details=input.details;
-    const h=createHash("sha256").update(user.id).update(JSON.stringify(input)).digest("hex");
+    const {document: requestedDocument, ...originalInput}=input;
+    const internal=requestedDocument==="internal";
+    // Mantén el identificador anterior para ensayos de cliente.
+    const h=createHash("sha256").update(user.id).update(JSON.stringify(originalInput)).digest("hex");
     const testId=input.jobId??[h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20,32)].join("-");
     // Nunca aceptamos pedidos, teléfonos, direcciones, notas o destinatarios reales.
     // La fecha y el ID del ensayo son estables para que reintentar no duplique papel.
@@ -102,12 +106,13 @@ export async function POST(request:Request) {
       courier:"",deliveryType:details?.delivery??"DOMICILIO",paymentMethod:details?.method??"EFECTIVO",cash:details?.cash??null,
       notes:"SOLO ENSAYO. NO DESPACHAR NI COBRAR.",fee:details?.fee??0,total,subtotal:details?.subtotal??total,pending:details?.pending??false,subsidy:0,
     },input.number,[],input.created).order;
-    const lines=customerTicketLines({...order,status:"CONFIRMADO",
+    const receiptOrder={...order,status:"CONFIRMADO" as const,
       transfer_amount:details?.transfer??order.transfer_amount,
       final_adjustment:details?.adjustment??order.final_adjustment,
       items:order.items.map((i,n)=>({...i,is_gift:input.items[n].gift??false})),
-    },[],undefined)
-      .filter(l=>!l.text.startsWith("COBRAR "));
+    };
+    const lines=(internal ? kitchenTicketLines(receiptOrder,[],undefined,"Comanda")
+      : customerTicketLines(receiptOrder,[],undefined)).filter(l=>!l.text.startsWith("COBRAR "));
     lines.push({text:"SOLO ENSAYO · NO COBRAR",size:20,center:true,invert:true});
     const headers={Authorization:"Bearer "+token};
     // Comprobamos explícitamente que es el perfil aislado, no el agente de producción ni DEMO.
@@ -117,10 +122,10 @@ export async function POST(request:Request) {
     if (!info.practice || info.demo) return answer({error:"Abre la aplicación en modo ENSAYO físico."},503);
     const res=await fetch(LOCAL+"/practice-jobs",{
       method:"POST",headers:{...headers,"Content-Type":"application/json"},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000),
-      body:JSON.stringify({external_id:"practice:"+testId,format:"customer-v2",lines}),
+      body:JSON.stringify({external_id:(internal?"practice-internal:":"practice:")+testId,format:internal?"internal-v3":"customer-v2",lines}),
     });
     if (res.status===409) return answer({error:"El ensayo ya tiene una copia con otros datos. Revisa el historial o crea otro ensayo."},409);
-    if (res.status===400) return answer({error:"El ticket excede el formato admitido por la S1."},422);
+    if (res.status===400) return answer({error:"Formato no admitido. Verifica que el agente de ensayo sea v0.4.3 y que el recibo no sea demasiado largo."},422);
     if (!res.ok) return answer({error:"No se confirmó la solicitud. Consulta Tetsu Print Ensayo antes de repetir."},503);
     const job=jobSchema.parse(await res.json());
     return answer({id:job.id,created:job.created,status:job.job.status});

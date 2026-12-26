@@ -12,7 +12,7 @@ const labels:Record<string,string>={
   unknown:"Resultado incierto · comprueba el papel",
   cancelled:"Cancelada",
 };
-export function LocalPracticePrint({order,jobId,children}:{order:BoardOrder;jobId?:string;children?:ReactNode}) {
+export function LocalPracticePrint({order,jobId,document,children}:{order:BoardOrder;jobId?:string;document:"customer"|"internal";children?:ReactNode}) {
   const lock=useRef(false);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState<string|null>(null);
@@ -20,12 +20,12 @@ export function LocalPracticePrint({order,jobId,children}:{order:BoardOrder;jobI
   if (process.env.NODE_ENV!=="development") return null;
   async function send() {
     if (lock.current) return;
-    if (!status && !window.confirm("Enviar solo la copia de ensayo a la impresora física. No preparar ni cobrar. ¿Continuar?")) return;
+    if (!status && !window.confirm("Enviar este documento de ensayo a la impresora física. No preparar ni cobrar. ¿Continuar?")) return;
     lock.current=true;setBusy(true);setError(null);
     try {
       const response=await fetch("/api/tetsu-print/practice",{
         method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
-        body:JSON.stringify({jobId,number:order.order_number,created:order.created_at,
+        body:JSON.stringify({jobId,document,number:order.order_number,created:order.created_at,
           items:order.items.map(i=>({name:i.product_name,quantity:i.quantity,price:Number(i.unit_price),gift:Boolean(i.is_gift),
             addons:(i.order_item_addons??[]).map(a=>({name:a.addon_name,price:Number(a.addon_price),
               quantity:a.quantity??1,target:a.target??undefined,components:a.components_qty??undefined}))})),

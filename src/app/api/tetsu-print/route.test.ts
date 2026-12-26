@@ -69,6 +69,29 @@ describe("API agente Tetsu Print",()=>{
     expect(JSON.stringify(data)).not.toContain("••••");
     expect(data.job.lines.some((line:{text:string})=>line.text==="Escanea para ver el menú")).toBe(true);
   });
+  it("v3 reclama comanda interna sin QR ni ocultar ajustes de insumos",async()=>{
+    const job={id:guid,token,kind:"manual",document_type:"internal",changes:["Carne · 300 g en total","Sin tomate"],order:{
+      id:guid,order_number:1,origin:"WEB",status:"CONFIRMADO",delivery_type:"RECOGIDA",
+      payment_method:"EFECTIVO",total:18000,subtotal:18000,delivery_fee:0,created_at:"2026-12-24T19:00:00Z",
+      customer_name:"Cliente",customer_phone:"3000000000",notes:"Nota de cocina",
+      items:[{id:guid,product_name:"Hamburguesa",quantity:1,unit_price:18000,order_item_addons:[]}],
+    }};
+    rpc.mockResolvedValueOnce({error:null,data:job});
+    const res=await POST(req({action:"claim",protocol:3}));
+    expect(res.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("print_claim_document",{p_allow_internal:true});
+    const data=await res.json();
+    expect(data.job.format).toBe("internal-v3");
+    expect(JSON.stringify(data.job.lines)).toContain("Carne · 300 g en total");
+    expect(JSON.stringify(data.job.lines)).toContain("Comanda interna");
+    expect(JSON.stringify(data.job.lines)).not.toContain("Escanea para ver el menú");
+    rpc.mockResolvedValueOnce({error:null,data:{...job,document_type:"customer"}});
+    const client=await POST(req({action:"claim",protocol:3}));
+    const customer=await client.json();
+    expect(customer.job.format).toBe("customer-v2");
+    expect(JSON.stringify(customer.job.lines)).not.toContain("300 g");
+    expect(JSON.stringify(customer.job.lines)).toContain("Escanea para ver el menú");
+  });
   it("marca fallido un pedido sin productos antes del envío",async()=>{
     rpc.mockResolvedValueOnce({error:null,data:{id:guid,token,order:{items:[]}}});
     expect((await POST(req({action:"claim",protocol:2}))).status).toBe(422);

@@ -43,7 +43,22 @@ describe("Comandas desde el panel",()=>{
   });
   it("envía únicamente identificadores comprobados y el actor de la sesión",async()=>{
     expect((await enqueueKitchenPrint(payload)).job?.status).toBe("queued");
-    expect(rpc).toHaveBeenCalledWith("print_enqueue",{p_order:id,p_request:request,p_actor:id,p_copy:false,p_expected:null});
+    expect(rpc).toHaveBeenCalledWith("print_enqueue_document",{p_order:id,p_request:request,p_actor:id,p_copy:false,p_expected:null,p_document:"customer"});
+  });
+  it("separa la comanda interna y valida el tipo antes de acceder al backend",async()=>{
+    expect((await enqueueKitchenPrint({...payload,document:"internal"})).job?.status).toBe("queued");
+    expect(rpc).toHaveBeenCalledWith("print_enqueue_document",{p_order:id,p_request:request,p_actor:id,p_copy:false,p_expected:null,p_document:"internal"});
+    expect((await enqueueKitchenPrint({...payload,document:"otro"})).error).toBeTruthy();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+  it("consulta solo el estado del documento solicitado",async()=>{
+    const eq=vi.fn();
+    const builder={select:vi.fn(),eq,order:vi.fn(),limit:vi.fn(),maybeSingle:vi.fn().mockResolvedValue({data:{id,status:"sent"},error:null})};
+    builder.select.mockReturnValue(builder);eq.mockReturnValue(builder);builder.order.mockReturnValue(builder);builder.limit.mockReturnValue(builder);
+    admin.mockReturnValue({rpc,from:vi.fn().mockReturnValue(builder)});
+    expect((await kitchenPrintStatus(id,"internal")).job?.status).toBe("sent");
+    expect(eq.mock.calls).toEqual([["order_id",id],["document_type","internal"]]);
+    expect((await kitchenPrintStatus(id,"bad")).error).toBeTruthy();
   });
   it("requiere vinculación antes de aceptar comandas manuales",async()=>{
     vi.stubEnv("TETSU_PRINT_TOKEN_SHA256","");
