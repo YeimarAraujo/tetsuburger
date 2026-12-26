@@ -305,20 +305,20 @@ export function ProductionManager({
 
       {/* Diálogo: registrar compra */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="w-[calc(100%-2rem)] sm:max-w-2xl" bodyClassName="sm:p-6">
           <DialogHeader>
             <DialogTitle>Registrar compra del día</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleRecordSubmit} className="space-y-4">
+          <form onSubmit={handleRecordSubmit} className="space-y-4 [overflow-wrap:anywhere] [&_input]:h-10 [&_label]:leading-snug [&_[data-slot=select-trigger]]:h-10">
             <div className="space-y-2">
               <Label>Código de barras del empaque</Label>
-              <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] [&>button]:h-10">
                 <Input
                   value={barcodeInput}
                   onChange={(e) => setBarcodeInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); doScan(); } }}
-                  placeholder="Escanea con el lector o pega el código…"
-                  className="font-mono"
+                  placeholder="Escanea o pega el código"
+                  className="col-span-2 sm:col-span-1"
                   autoFocus
                 />
                 <Button type="button" variant="outline" onClick={() => doScan()} disabled={scanning}>
@@ -338,7 +338,7 @@ export function ProductionManager({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <div className="space-y-2">
                 <Label>Fecha</Label>
                 <Input name="record_date" type="date" defaultValue={bogotaToday()} />
@@ -347,10 +347,10 @@ export function ProductionManager({
                 <Label>Insumo del inventario</Label>
                 <div className="flex gap-2">
                   <Select value={selectedItem} onValueChange={chooseItem}>
-                    <SelectTrigger className="flex-1">
+                    <SelectTrigger className="flex-1" title={item?.name}>
                       <SelectValue placeholder="Seleccionar (opcional)" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)">
                       {items.map((i) => (
                         <SelectItem key={i.id} value={i.id}>
                           {i.name} ({i.unit})
@@ -359,7 +359,7 @@ export function ProductionManager({
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button type="button" variant="outline" size="icon" onClick={() => { setNewItemBarcode(""); setNewItemDialog(true); }}>
+                  <Button type="button" variant="outline" size="icon" className="size-10 shrink-0" aria-label="Crear insumo" onClick={() => { setNewItemBarcode(""); setNewItemDialog(true); }}>
                     <Plus className="size-4" />
                   </Button>
                 </div>
@@ -379,18 +379,18 @@ export function ProductionManager({
               <Input key={selectedItem} defaultValue={item?.name??""} name="description" required placeholder="Ej: Carne molida premium" />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-2">
+            <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1.5fr)]">
+              <div className="grid min-w-0 gap-2">
                 <Label>Cantidad *</Label>
                 <Input name="quantity" type="number" min={savedPack?1:0.001} step={savedPack?1:0.001} required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
               </div>
-              <div className="space-y-2">
+              <div className="grid min-w-0 gap-2">
                 <Label>Presentación</Label>
                 <Select name="unit" value={presentation||stockUnit||"unidad"} onValueChange={v=>{setPresentation(v);setPack("");setUnitCost("");setQuantity("1")}}>
-                  <SelectTrigger>
+                  <SelectTrigger title={savedPack && item ? packLabel(savedPack,item.unit) : purchaseUnit}>
                     <SelectValue placeholder="Selecciona unidad" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)">
                     {item?.profile?.packs.map(p=><SelectItem key={p.id} value={p.id}>{packLabel(p,item.unit)}</SelectItem>)}
                     {UNITS.map((u) => (
                       <SelectItem key={u} value={u}>
@@ -400,7 +400,7 @@ export function ProductionManager({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
+              <div className="grid min-w-0 gap-2">
                 <Label>Precio por {purchaseUnit} (COP)</Label>
                 <Input name="unit_cost" type="number" required={!!savedPack} min={savedPack?0.01:0} step="0.01" value={unitCost} inputMode="decimal" placeholder="3250" onChange={(e) => setUnitCost(e.target.value)} />
               </div>
@@ -437,7 +437,7 @@ export function ProductionManager({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>¿De qué base sale?</Label>
                 <Select name="bolsillo" defaultValue="COMPRAS">

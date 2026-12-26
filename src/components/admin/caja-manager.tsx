@@ -910,7 +910,7 @@ export function CajaManager({
 
       {/* Diálogo de traslados */}
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Registrar traslado</DialogTitle>
           </DialogHeader>
