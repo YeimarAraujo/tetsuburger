@@ -1,3 +1,4 @@
+import { dedicationLines, dedicationSchema } from "../../../features/orders/dedication";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -65,6 +66,14 @@ export async function POST(request: Request) {
       // Versiones v2 solo reciben cliente. Una comanda nunca se convierte
       // silenciosamente en recibo del cliente.
       const document=data.document_type ?? "customer";
+      if (document === "dedication") {
+        if (input.protocol !== 3) throw Error();
+        const { data: card, error } = await admin.from("order_dedications")
+          .select("content").eq("order_id", order.id).single();
+        if (error) throw Error();
+        const lines = dedicationLines(dedicationSchema.parse(card.content));
+        return response({job:{id:data.id,token:data.token,number:String(order.order_number),format:"internal-v3",lines}});
+      }
       if (document!=="customer" && document!=="internal") throw Error();
       if (document==="internal" && input.protocol!==3) throw Error();
       const lines=document==="internal"

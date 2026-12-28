@@ -1,5 +1,7 @@
 "use client";
 
+import { DraftDedication } from "@/components/dedication-editor";
+import type { Dedication } from "@/features/orders/dedication";
 import { BarrioSelect } from "@/components/barrio-select";
 import { obtenerBarrio } from "@/features/delivery/barrios";
 
@@ -105,6 +107,7 @@ export function ManualOrderForm({
   // Pago mixto: el efectivo es la fuente de verdad; la transferencia es
   // total − efectivo, así el desglose siempre suma el total aunque cambie.
   const [cashAmount, setCashAmount] = useState("");
+  const [dedication, setDedication] = useState<Dedication | null>(null);
   const [notes, setNotes] = useState("");
   const [finalValue, setFinalValue] = useState("");
 
@@ -216,6 +219,7 @@ export function ManualOrderForm({
         payment_method: paymentMethod,
         ...(paymentMethod === "MIXTO" ? { cash_amount: cashNum } : {}),
         notes,
+        dedication: dedication ?? undefined,
         ...(finalValueNum !== null ? { final_total: finalValueNum } : {}),
       },
       lines.map((l) => ({
@@ -555,6 +559,7 @@ export function ManualOrderForm({
               <Label>Nota</Label>
               <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={300} placeholder="Sin cebolla, referencias…" />
             </div>
+            {!onPractice && <DraftDedication value={dedication} onChange={setDedication} />}
 
             <Button size="lg" className="w-full" disabled={saving || lines.length === 0 || (paymentMethod === "MIXTO" && !mixedValid)} onClick={handleSubmit}>
               {saving ? (

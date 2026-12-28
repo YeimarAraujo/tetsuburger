@@ -28,6 +28,7 @@ export interface PlaceOrderResult {
   confirmationToken?: string;
 }
 
+// import { dedicationSchema } from "./dedication";
 const customerSchema = z.object({
   delivery_pin:z.object({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180)}).optional(),
   checkout_attempt: z.string().uuid().optional(),
@@ -40,6 +41,7 @@ const customerSchema = z.object({
   barrio: z.string().optional(),
   customer_address: z.string().trim().max(200).default(""),
   delivery_type: z.enum(["DOMICILIO", "RECOGIDA"]).default("DOMICILIO"),
+  // dedication: dedicationSchema.optional(),
   notes: z.string().trim().max(300).default(""),
   payment_method: z.enum(["EFECTIVO", "TRANSFERENCIA"]),
   accepted_terms: z.boolean().refine((value) => value === true, {
@@ -185,6 +187,7 @@ export async function placeOrder(
     customerPhone: customer.customer_phone,
     // En recolecta la dirección se guarda como referencia (no se descarta).
     customerAddress: address,
+    // dedication: customer.dedication,
     notes: customer.notes,
     deliveryType: isDelivery ? "DOMICILIO" : "RECOGIDA",
     paymentMethod: customer.payment_method,

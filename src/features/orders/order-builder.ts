@@ -155,6 +155,7 @@ const ORDER_SAVE_ERROR = "No se pudo registrar el pedido. Intenta de nuevo.";
 
 /** Inserta el pedido + líneas + adicionales con snapshots históricos */
 export async function persistOrder(params: {
+  dedication?: import("./dedication").Dedication;
   checkoutAttempt?: string;
   deliveryQuote?: { id: string; sessionHash: string; addressHash: string };
   origin: "WEB" | "MANUAL";
@@ -238,11 +239,21 @@ export async function persistOrder(params: {
     p_attempt: params.checkoutAttempt ?? null,
   };
   const quote = params.deliveryQuote;
+  // Tienda desactivada. Habilitar junto con checkout-form, actions y el bloque SQL de 0071.
+  // if (params.origin === "WEB" && params.dedication) {
+  //   const {data,error}=await supabase.rpc("save_web_dedication", {
+  //     ...args, p_content:params.dedication, p_quote:quote?.id ?? null,
+  //     p_session_hash:quote?.sessionHash ?? null, p_address_hash:quote?.addressHash ?? null,
+  //   });
+  //   return error || !data ? {error: ORDER_SAVE_ERROR} : data;
+  // }
   const { data, error } = quote
     ? await supabase.rpc("save_quoted_order", {
         ...args, p_quote: quote.id, p_session_hash: quote.sessionHash, p_address_hash: quote.addressHash,
       })
-    : await supabase.rpc("save_order", args);
+    : params.dedication && params.origin === "MANUAL"
+      ? await supabase.rpc("save_dedicated_order", { ...args, p_content: params.dedication })
+      : await supabase.rpc("save_order", args);
   if (error || !data) {
     console.error("save_order failed", error?.code);
     return { error: error?.code === "P0001" ? error.message : ORDER_SAVE_ERROR };

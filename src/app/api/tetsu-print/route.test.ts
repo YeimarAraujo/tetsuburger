@@ -104,3 +104,15 @@ describe("API agente Tetsu Print",()=>{
     expect(rpc).toHaveBeenLastCalledWith("print_report",{p_job:guid,p_dispatch:token,p_status:"sent"});
   });
 });
+
+it("entrega solo la dedicatoria como internal-v3, incluso al reimprimir",async()=>{
+  const content={to:"Ana",from:"",occasion:"",design:"Minimalista",message:"¡Disfrútalo!"};
+  admin.mockReturnValue({rpc,from:()=>({select:()=>({eq:()=>({single:async()=>({data:{content}})})})})});
+  rpc.mockResolvedValueOnce({data:{id:guid,token,kind:"copy",document_type:"dedication",
+    order:{id:guid,origin:"MANUAL",order_number:123,status:"ENTREGADO",notes:"privado",items:[{product_name:"Hamburguesa"}]}}});
+  const res=await POST(req({action:"claim",protocol:3}));
+  const {job}=await res.json();
+  expect(job.format).toBe("internal-v3");
+  expect(JSON.stringify(job)).toContain("¡Disfrútalo!");
+  expect(JSON.stringify(job)).not.toMatch(/COPIA|privado|Hamburguesa/);
+});

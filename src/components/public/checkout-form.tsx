@@ -52,6 +52,9 @@ type CheckoutQuote = {
   breakdown: { timeSurcharge: number; zoneSurcharge: number } | null;
 };
 
+// Pendiente de habilitar en tienda junto con la validación del checkout y el guardado de pedidos web.
+// import { DraftDedication } from "@/components/dedication-editor";
+// import type { Dedication } from "@/features/orders/dedication";
 export function CheckoutForm({
   dynamicPricing = false,
   promos = [],
@@ -69,6 +72,7 @@ export function CheckoutForm({
     total: cartSubtotal(items),
   }));
   const [isPending, startTransition] = useTransition();
+  // const [dedication, setDedication] = useState<Dedication | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"EFECTIVO" | "TRANSFERENCIA">("EFECTIVO");
   const [deliveryType, setDeliveryType] = useState<"DOMICILIO" | "RECOGIDA">("DOMICILIO");
@@ -224,6 +228,7 @@ export function CheckoutForm({
       customer_address: String(formData.get("customer_address") ?? ""),
       delivery_type: deliveryType,
       barrio: isDelivery ? barrio : undefined,
+      // dedication: dedication ?? undefined,
       notes: String(formData.get("notes") ?? ""),
       payment_method: paymentMethod,
       accepted_terms: true,
@@ -499,6 +504,7 @@ export function CheckoutForm({
               </div>
             )} */}
 
+            {/* <DraftDedication value={dedication} onChange={setDedication} /> */}
             <Field id="notes" label="Nota para el pedido" optional>
               <Textarea
                 id="notes"

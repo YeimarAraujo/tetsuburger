@@ -1,5 +1,6 @@
 "use client";
 
+import { OrderDedication, useDedications } from "./order-dedication";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   Bell,
@@ -187,6 +188,7 @@ export function OrdersBoard({
   dispatchEnabled?: boolean;
 }) {
   const [orders, setOrders] = useState<BoardOrder[]>(initialOrders);
+  const dedications = useDedications(orders);
   const [muted, setMuted] = useState(initialMuted);
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
@@ -644,6 +646,7 @@ export function OrdersBoard({
               ) : (
                 colOrders.map((order) => (
                   <OrderCard
+                    dedications={dedications}
                     key={order.id}
                     order={order}
                     now={now}
@@ -994,6 +997,7 @@ export function OrdersBoard({
 /* --------------------------------- Tarjeta --------------------------------- */
 
 function OrderCard({
+  dedications,
   order,
   now,
   pending,
@@ -1010,6 +1014,7 @@ function OrderCard({
   onConsumption,
   onCancel,
 }: {
+  dedications: ReturnType<typeof useDedications>;
   order: BoardOrder;
   now: number;
   pending: boolean;
@@ -1155,6 +1160,7 @@ function OrderCard({
       ) : null}
 
       <KitchenTicket order={order} courier={order.courier_external ? order.delivery_external_provider ?? "Externo" : couriers?.find(c => c.id === order.courier_id)?.name} />
+      <OrderDedication order={order} board={dedications} />
       {/* Cobro */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
         <div className="min-w-0">
