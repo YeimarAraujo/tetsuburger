@@ -1,5 +1,6 @@
 "use server";
 
+import { dedicationSchema } from "./dedication";
 import { direccionConBarrio, obtenerBarrio } from "@/features/delivery/barrios";
 import { z } from "zod";
 import { checkStaff } from "@/features/auth/guard";
@@ -31,6 +32,7 @@ const manualSchema = z
     // Solo en MIXTO: lo que paga en efectivo. La transferencia la calcula el
     // servidor (total − efectivo) para que el desglose siempre sume el total.
     cash_amount: z.coerce.number().min(0).max(10_000_000).optional(),
+    dedication: dedicationSchema.optional(),
     notes: z.string().trim().max(300).default(""),
     // Valor final opcional a cobrar (puede subir o bajar el total calculado).
     final_total: z.coerce.number().min(0).max(10_000_000).optional(),
@@ -103,6 +105,7 @@ export async function createManualOrder(
     customerPhone: data.customer_phone,
     customerAddress: address,
     notes: data.notes,
+    dedication: data.dedication,
     deliveryType: data.delivery_type,
     courier: data.delivery_type === "DOMICILIO" ? data.courier : undefined,
     paymentMethod: data.payment_method,
